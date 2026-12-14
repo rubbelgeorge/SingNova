@@ -96,12 +96,3 @@ SingNova is licensed under the GNU General Public License v2.0 or later, see [LI
 
 ---
 
-## Deutsch
-
-SingNova startet deine eigene Kopie von **SingStar Ultimate Party** und **SingStar Celebration** (PS4) direkt unter Windows: in nativem 4K, mit bis zu 120 FPS und mit eigenen Songs. Es werden **keine Spieldaten** mitgeliefert. Du brauchst den entpackten Dump eines Spiels, das du besitzt (Version 01.00). Der Launcher erzeugt daraus auf deinem PC alles Spielspezifische.
-
-1. `SingNova.exe` aus den [Releases](../../releases) in einen eigenen Ordner legen und starten.
-2. Unter **Spiele** den Dump-Ordner wählen. SingNova erkennt das Spiel, legt den Spielordner ohne Songpaket an, baut das 4K-Overlay und ein Profil.
-3. **Spielen** drücken.
-
-Unter **Einstellungen**: Auflösung (4K nativ oder Original), Fenster/Vollbild, Fenstergröße, 60/120 FPS, Sprache, Songordner. Unter **Songs** lassen sich UltraStar-Songs importieren, FFmpeg wird dafür bei Bedarf heruntergeladen. Fehlt die Visual C++ Runtime, bietet der Launcher die Installation an.
