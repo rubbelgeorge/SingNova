@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 100 100" preserveAspectRatio="none">
+<title>lineranking_good_bg_glow</title>
+
+<defs><filter id="soft" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="1.8 3.2"/></filter></defs><g filter="url(#soft)"><polygon points="20,59 47,4 58,6 88,43 73,88 29,86" fill="white"/></g><polygon points="20,59 47,4 58,6 88,43 73,88 29,86" fill="white"/>
+</svg>

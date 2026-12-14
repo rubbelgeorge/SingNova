@@ -1,6 +1,6 @@
 """Install the doubled song player textures of the Ultimate Party 4K build in SingStar Celebration.
 
-The art is the same as upscale_overlay.py uses (performance_ps4_x2/2x), but Celebration keeps most
+The art is the same as upscale_overlay.py uses (assets), but Celebration keeps most
 of it in archives instead of loose files:
 
 - Data/Theme_Standard/ORBIS/effects.psarc (Textures/...) and
@@ -8,8 +8,7 @@ of it in archives instead of loose files:
   and light band textures. Their originals are byte-identical to Ultimate Party's loose GNF files.
 - Data/ORBIS/pitchdisplay.psarc: the note bars as GNF instead of PNG, plus note_detail_fine.gnf for
   the finer pitch line. Celebration recolors three of them (orange golden notes, a darker target
-  fill): per color channel a monotonic curve of the Ultimate Party original. The curves are read
-  from the 1x originals next to the 2x art and applied to the 2x art.
+  fill). Apply linear RGB within the ranges from the local Celebration archive.
 - loose PNGs in Data/ui/export/images/performance: timeline pulse and lead-in graphics.
 
 Each archive is rebuilt from the dump with the replaced entries; the overlay serves it in place of
@@ -25,7 +24,7 @@ import numpy as np
 from gnf_texture import MORTON_X, encode_gnf, tile_count
 from psarc import Psarc, write_psarc
 from upscale_overlay import (DEFAULT_ART, EXTRA_IMAGES, STYLE_INSERTS, configure_textures, read_text,
-                             write_text)
+                             validate_art, write_text)
 
 EFFECTS = Path("Theme_Standard/ORBIS/effects.psarc")
 ANIM_UV_MESHES = Path("Theme_Standard/Performance/AnimUVMeshes.psarc")
@@ -55,34 +54,17 @@ def decode_rgba8(texture):
     return pixels
 
 
-def color_curves(original, recolored):
-    """Per channel a lookup table mapping original to recolored, or None when they are equal.
-
-    Raises when the recoloring is not a monotonic function of each channel or touches alpha."""
-    visible = original[..., 3] > 0
-    if not np.array_equal(original[..., 3], recolored[..., 3]):
-        raise ValueError("Recolored texture has a different alpha channel")
-    if np.array_equal(original[visible, :3], recolored[visible, :3]):
-        return None
-    curves = []
-    for channel in range(3):
-        source, target = original[visible, channel], recolored[visible, channel]
-        points = {}
-        for a, b in zip(source.tolist(), target.tolist()):
-            if points.setdefault(a, b) != b:
-                raise ValueError("Recoloring is not a per-channel curve")
-        known = sorted(points)
-        values = [points[a] for a in known]
-        if any(b < a for a, b in zip(values, values[1:])):
-            raise ValueError("Recoloring curve is not monotonic")
-        curves.append(np.interp(np.arange(256), known, values))
-    return curves
+CELEBRATION_TINTS = {"note_fill_transparent_round", "note_golden_filled", "note_golden_guide"}
 
 
-def recolor(image, curves):
-    pixels = np.asarray(image.convert("RGBA")).copy()
-    for channel, curve in enumerate(curves):
-        pixels[..., channel] = np.rint(curve[pixels[..., channel]]).astype(np.uint8)
+def recolor(image, template):
+    """Match Celebration's linear colors without requiring an Ultimate Party dump."""
+    original = decode_rgba8(template)
+    visible = original[original[..., 3] > 0, :3]
+    pixels = np.array(image.convert("RGBA"))
+    rgb = pixels[..., :3] / 255.0
+    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    pixels[..., :3] = np.rint(255 * linear).clip(visible.min(0), visible.max(0))
     return pixels
 
 
@@ -119,6 +101,7 @@ def build_celebration_player_overlay(game_data, destination_data, art=DEFAULT_AR
     Returns one report line per file written."""
     from PIL import Image
 
+    validate_art(art)
     report = []
     for folder, archive in ARCHIVE_ART.items():
         templates = archive_entries(game_data / archive)
@@ -141,11 +124,9 @@ def build_celebration_player_overlay(game_data, destination_data, art=DEFAULT_AR
             target.write_bytes(source.read_bytes())
             report.append(f"{(IMAGES / source.name).as_posix()}")
             continue
-        with Image.open(art.parent / source.name) as original:
-            curves = color_curves(np.asarray(original.convert("RGBA")), decode_rgba8(templates[name]))
         with Image.open(source) as image:
-            if curves:
-                image = Image.fromarray(recolor(image, curves), "RGBA")
+            if source.stem in CELEBRATION_TINTS:
+                image = Image.fromarray(recolor(image, templates[name]))
                 recolored.append(source.stem)
             replacements[name] = encode_gnf(image, templates[name])
     fine, template = FINE_DETAIL

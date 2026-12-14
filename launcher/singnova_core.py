@@ -93,6 +93,10 @@ def bundle_dir() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def bundled_art() -> Path:
+    return bundle_dir() / "assets"
+
+
 def tools_dir() -> Path:
     return bundle_dir() / "tools"
 
@@ -406,7 +410,7 @@ def toolset_fingerprint(*extra: Path | None) -> str:
             if path.is_file() and "__pycache__" not in path.parts:
                 stat = path.stat()
                 digest.update(f"{path.relative_to(root).as_posix()}:{stat.st_size}".encode())
-                if path.suffix == ".py":
+                if path.suffix.lower() in {".py", ".png", ".svg"}:
                     digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
 
@@ -565,7 +569,9 @@ def build_overlay(dump: Dump, target: Path, fonts: Path | None, art: Path | None
     shutil.rmtree(staging, ignore_errors=True)
     missing = Path("(not set)")  # the tools skip fonts and art when the folder does not exist
     fonts = fonts if fonts and fonts.is_dir() else missing
-    art = art if art and art.is_dir() else missing
+    art = art or bundled_art()
+    if not art.is_dir():
+        raise SetupError(f"HD texture folder missing: {art}")
     eboot = dump.path / "eboot.bin"
     with captured_output(log):
         if dump.title.id == "CUSA00501":
@@ -611,9 +617,9 @@ def setup(data_dir: Path, settings: Settings, dump_path, log=console_log, progre
 
     progress(0.32, "overlay")
     fonts = Path(settings["fonts_dir"]) if settings.get("fonts_dir") else None
-    art = Path(settings["art_dir"]) if settings.get("art_dir") else None
+    art = Path(settings["art_dir"]) if settings.get("art_dir") else bundled_art()
     offline_ui = bool(settings.get("offline_ui"))
-    fingerprint = toolset_fingerprint(fonts, art) + ("-offline" if offline_ui else "")
+    fingerprint = toolset_fingerprint(fonts, art if art != bundled_art() else None) + ("-offline" if offline_ui else "")
     state = install.state()
     overlay_present = install.overlay.is_dir() or install.overlay_off.is_dir()
     if force or not overlay_present or state.get("overlay") != fingerprint or state.get("eboot") != dump.title.eboot_sha256:

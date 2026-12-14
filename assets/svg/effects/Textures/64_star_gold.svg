@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 100 100" preserveAspectRatio="none">
+<title>64_star_gold</title>
+<rect width="100" height="100"/>
+<defs><radialGradient id="g22" ><stop offset="0" stop-color="#ffa20a" stop-opacity="1"/><stop offset="0.22" stop-color="#ffa20a" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffa20a" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffa20a" stop-opacity="0.036"/><stop offset="1" stop-color="#ffa20a" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="42" ry="39" transform="rotate(0 50 50)" opacity="0.49" fill="url(#g22)"/>
+<path transform="rotate(6.853189074434341 50 50)" fill="#ffb931" opacity="0.4005776151991449" d="M50 49.44088459160179 L88.99309552460909 50 L50 50.55911540839821Z"/>
+<path transform="rotate(58.28272348176688 50 50)" fill="#ffb931" opacity="0.6390064962650649" d="M50 48.96843319579959 L88.69692961126566 50 L50 51.03156680420041Z"/>
+<path transform="rotate(96.29036694485696 50 50)" fill="#ffb931" opacity="0.43913008713861923" d="M50 49.82965319637209 L87.14049882441759 50 L50 50.17034680362791Z"/>
+<path transform="rotate(145.24539789464325 50 50)" fill="#ffb931" opacity="0.5905821125092916" d="M50 49.639491998180745 L80.85335180908442 50 L50 50.360508001819255Z"/>
+<path transform="rotate(175.1237308094278 50 50)" fill="#ffb931" opacity="0.5897271396568976" d="M50 49.303182192854585 L78.50871396809816 50 L50 50.696817807145415Z"/>
+<path transform="rotate(215.39280391018838 50 50)" fill="#ffb931" opacity="0.42650933333439756" d="M50 48.93211314082146 L82.08169058710337 50 L50 51.06788685917854Z"/>
+<path transform="rotate(249.03904498089105 50 50)" fill="#ffb931" opacity="0.2654906637757085" d="M50 49.347085365839305 L86.28871995955706 50 L50 50.652914634160695Z"/>
+<path transform="rotate(304.76916531380266 50 50)" fill="#ffb931" opacity="0.2418598178285174" d="M50 49.78207276202738 L96.80827651172876 50 L50 50.21792723797262Z"/>
+<path transform="rotate(339.91653177980334 50 50)" fill="#ffb931" opacity="0.305693063212093" d="M50 49.65161761339754 L79.78282392770052 50 L50 50.34838238660246Z"/>
+<defs><radialGradient id="g23" ><stop offset="0" stop-color="#ffd342" stop-opacity="1"/><stop offset="0.22" stop-color="#ffd342" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffd342" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffd342" stop-opacity="0.036"/><stop offset="1" stop-color="#ffd342" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="50" ry="2.1" transform="rotate(14 50 50)" opacity="1" fill="url(#g23)"/>
+<defs><radialGradient id="g24" ><stop offset="0" stop-color="#ffe97b" stop-opacity="1"/><stop offset="0.22" stop-color="#ffe97b" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffe97b" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffe97b" stop-opacity="0.036"/><stop offset="1" stop-color="#ffe97b" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="46" ry="3" transform="rotate(-76 50 50)" opacity="1" fill="url(#g24)"/>
+<defs><radialGradient id="g25" ><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="0.22" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffffff" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.036"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="16" ry="16" transform="rotate(0 50 50)" opacity="1" fill="url(#g25)"/>
+
+</svg>

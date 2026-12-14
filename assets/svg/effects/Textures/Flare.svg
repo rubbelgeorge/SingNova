@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100" preserveAspectRatio="none">
+<title>Flare</title>
+
+<path transform="rotate(3.4133029498993173 50 50)" fill="#ffdecc" opacity="0.5808770273765549" d="M50 49.473278222260994 L94.58131250739098 50 L50 50.526721777739006Z"/>
+<path transform="rotate(19.31069276072575 50 50)" fill="#ffdecc" opacity="0.6788722303742543" d="M50 49.80904075643979 L94.13310074806213 50 L50 50.19095924356021Z"/>
+<path transform="rotate(43.210012904049734 50 50)" fill="#ffdecc" opacity="0.41986991140525787" d="M50 49.019687319649385 L87.48281159996986 50 L50 50.980312680350615Z"/>
+<path transform="rotate(58.82642728837795 50 50)" fill="#ffdecc" opacity="0.7817151503683999" d="M50 49.64737292020582 L90.88908916711807 50 L50 50.35262707979418Z"/>
+<path transform="rotate(87.391925046441 50 50)" fill="#ffdecc" opacity="0.612495680055581" d="M50 49.80877054127865 L95.53306290507317 50 L50 50.19122945872135Z"/>
+<path transform="rotate(104.34408621159136 50 50)" fill="#ffdecc" opacity="0.7375053871283307" d="M50 49.43062045729719 L72.44998824596405 50 L50 50.56937954270281Z"/>
+<path transform="rotate(119.30730216393836 50 50)" fill="#ffdecc" opacity="0.78254570371937" d="M50 49.36875611285679 L69.11713722348213 50 L50 50.63124388714321Z"/>
+<path transform="rotate(136.2957271620092 50 50)" fill="#ffdecc" opacity="0.5037211396591738" d="M50 49.26123156412505 L84.19793909788132 50 L50 50.73876843587495Z"/>
+<path transform="rotate(157.51460569677874 50 50)" fill="#ffdecc" opacity="0.48638520532753315" d="M50 49.736175482748074 L86.94237098097801 50 L50 50.263824517251926Z"/>
+<path transform="rotate(175.53135724701477 50 50)" fill="#ffdecc" opacity="0.2783929751301184" d="M50 49.644996722256764 L75.74359846115112 50 L50 50.355003277743236Z"/>
+<path transform="rotate(200.19306317278134 50 50)" fill="#ffdecc" opacity="0.7153165416000411" d="M50 49.00156644697301 L78.35086622834206 50 L50 50.99843355302699Z"/>
+<path transform="rotate(209.64068469446838 50 50)" fill="#ffdecc" opacity="0.26777961012441664" d="M50 49.67800182341598 L68.23863869905472 50 L50 50.32199817658402Z"/>
+<path transform="rotate(238.05981458892654 50 50)" fill="#ffdecc" opacity="0.403567484295927" d="M50 49.35767627420835 L67.63199064135551 50 L50 50.64232372579165Z"/>
+<path transform="rotate(249.36039681323362 50 50)" fill="#ffdecc" opacity="0.33966869188938287" d="M50 49.77608129448257 L75.68824779987335 50 L50 50.22391870551743Z"/>
+<path transform="rotate(274.21469037188217 50 50)" fill="#ffdecc" opacity="0.7519045014632866" d="M50 49.45016483078711 L76.33487752079964 50 L50 50.54983516921289Z"/>
+<path transform="rotate(293.3827537431774 50 50)" fill="#ffdecc" opacity="0.782302579586394" d="M50 49.74677122249268 L68.26362937688828 50 L50 50.25322877750732Z"/>
+<path transform="rotate(313.9652524964247 50 50)" fill="#ffdecc" opacity="0.28687103868927805" d="M50 49.55080770569853 L67.58092579245567 50 L50 50.44919229430147Z"/>
+<path transform="rotate(324.7233927314856 50 50)" fill="#ffdecc" opacity="0.5089291255408898" d="M50 49.56376247963868 L73.61450266838074 50 L50 50.43623752036132Z"/>
+<path transform="rotate(349.2636777091233 50 50)" fill="#ffdecc" opacity="0.7856508003501221" d="M50 49.313199335588145 L92.37630000710487 50 L50 50.686800664411855Z"/>
+<defs><radialGradient id="g26" ><stop offset="0" stop-color="#ffebdc" stop-opacity="1"/><stop offset="0.22" stop-color="#ffebdc" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffebdc" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffebdc" stop-opacity="0.036"/><stop offset="1" stop-color="#ffebdc" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="30" ry="30" transform="rotate(0 50 50)" opacity="0.68" fill="url(#g26)"/>
+<defs><radialGradient id="g27" ><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="0.22" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffffff" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.036"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="11" ry="11" transform="rotate(0 50 50)" opacity="1" fill="url(#g27)"/>
+
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100" preserveAspectRatio="none">
+<title>side_glow</title>
+<rect width="100" height="100"/>
+<defs><radialGradient id="g6" ><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="0.22" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffffff" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.036"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="51" ry="42" transform="rotate(0 50 50)" opacity="0.53" fill="url(#g6)"/>
+<defs><radialGradient id="g7" ><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="0.22" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffffff" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.036"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="60" cy="50" rx="18" ry="46" transform="rotate(3 60 50)" opacity="0.65" fill="url(#g7)"/>
+<defs><radialGradient id="g8" ><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="0.22" stop-color="#ffffff" stop-opacity="0.72"/><stop offset="0.52" stop-color="#ffffff" stop-opacity="0.23"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.036"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="44" cy="50" rx="39" ry="12" transform="rotate(0 44 50)" opacity="0.96" fill="url(#g8)"/>
+
+</svg>

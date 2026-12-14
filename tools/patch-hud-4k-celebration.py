@@ -10,7 +10,7 @@ their code patterns (file offsets, as in the Ultimate Party tool):
 
 No UI changes. When the Graphik outline fonts are in the repository's fonts folder,
 font_overlay.py renders the text atlases at twice their resolution, and when the 2x song player art
-(performance_ps4_x2/2x) is there, celebration_player_overlay.py installs it, as for Ultimate Party.
+(assets) is there, celebration_player_overlay.py installs it, as for Ultimate Party.
 """
 
 import argparse

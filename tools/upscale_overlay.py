@@ -1,6 +1,6 @@
-"""Install the doubled PS4 performance textures (performance_ps4_x2/2x) in the native 4K overlay.
+"""Install the doubled PS4 performance textures (assets) in the native 4K overlay.
 
-The art in performance_ps4_x2/2x is rendered at twice the size of the PS4 originals:
+The art in assets is rendered at twice the size of the PS4 originals:
 
 - export/images/performance/*.png and note_detail_fine.png: note bars, vibrato, lead-in and
   timeline graphics, used as they are.
@@ -18,7 +18,7 @@ import json
 import re
 from pathlib import Path
 
-DEFAULT_ART = Path(__file__).resolve().parents[2] / "performance_ps4_x2" / "2x"
+DEFAULT_ART = Path(__file__).resolve().parents[1] / "assets"
 
 IMAGES = Path("ui/export/images/performance")
 CONFIG = Path("ui/export/json/performance.json")
@@ -26,6 +26,75 @@ STYLESHEET = Path("ui/export/stylesheet/performance.css")
 # 2x art folder -> folder below the game's Data folder that holds the GNF originals.
 GNF_FOLDERS = {"effects": Path("ORBIS/effects"), "Performance": Path("Performance")}
 EXTRA_IMAGES = ("note_detail_fine.png",)
+
+# Runtime inputs shared by both games. Loose note previews and Xbox glyphs are separate.
+REQUIRED_ART = {
+    "effects/Textures/64_star_gold.png": (256, 256),
+    "effects/Textures/anamoprhic_glare_strong.png": (1024, 80),
+    "effects/Textures/Flare.png": (512, 512),
+    "effects/Textures/glow_blue_A.png": (512, 512),
+    "effects/Textures/glow_blue_B.png": (512, 512),
+    "effects/Textures/glow_blue_C.png": (512, 512),
+    "effects/Textures/glow_blue_D.png": (512, 512),
+    "effects/Textures/glow_blue_E.png": (512, 512),
+    "effects/Textures/glow_dot.png": (256, 256),
+    "effects/Textures/glowDust.png": (512, 512),
+    "effects/Textures/glowDust_bright.png": (512, 512),
+    "effects/Textures/GlowRoundBig.png": (256, 256),
+    "effects/Textures/lineranking/lineranking_cool_bg_glow.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_cool_BGBright_blur.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_good_bg_glow.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_good_BGBright_blur.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_great_bg_glow.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_great_BGBright_blur.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_okay_bg_glow.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_okay_BGBright_blur.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_perfect_bg_glow.png": (1024, 512),
+    "effects/Textures/lineranking/lineranking_perfect_BGBright_blur.png": (1024, 512),
+    "effects/Textures/marker_glow_bw_glow_lc.png": (512, 512),
+    "effects/Textures/markerGlow.png": (512, 512),
+    "effects/Textures/radial_gradient.png": (1024, 1024),
+    "effects/Textures/side_glow.png": (1024, 1024),
+    "effects/Textures/side_glow_2.png": (1024, 1024),
+    "effects/Textures/triangle.png": (256, 256),
+    "export/images/performance/lead_in-p1.png": (576, 112),
+    "export/images/performance/lead_in-p2.png": (576, 112),
+    "export/images/performance/note_bevel_round.png": (128, 128),
+    "export/images/performance/note_detail.png": (32, 32),
+    "export/images/performance/note_fill_round.png": (128, 128),
+    "export/images/performance/note_fill_transparent_round.png": (128, 128),
+    "export/images/performance/note_golden_filled.png": (256, 256),
+    "export/images/performance/note_golden_guide.png": (128, 128),
+    "export/images/performance/note_gradient_round.png": (128, 128),
+    "export/images/performance/note_shadow_round.png": (160, 160),
+    "export/images/performance/time-flag-pulse-p1.png": (96, 96),
+    "export/images/performance/time-flag-pulse-p2.png": (96, 96),
+    "export/images/performance/time-pulse-p1.png": (32, 96),
+    "export/images/performance/time-pulse-p2.png": (32, 96),
+    "export/images/performance/vibrato.png": (128, 128),
+    "export/images/performance/vibrato2.png": (128, 128),
+    "export/images/performance/vibrato3.png": (128, 128),
+    "export/images/performance/vibrato_mask.png": (128, 32),
+    "note_detail_fine.png": (32, 32),
+    "Performance/AnimUVMeshes/textures/glint.png": (2048, 2048),
+    "Performance/AnimUVMeshes/textures/streamer.png": (1024, 1024),
+}
+
+
+def validate_art(art=DEFAULT_ART):
+    """Check exact spelling even on case-insensitive build machines."""
+    from PIL import Image
+
+    paths = {p.relative_to(art).as_posix(): p for p in art.rglob("*.png")}
+    missing = sorted(REQUIRED_ART.keys() - paths.keys())
+    if missing:
+        raise ValueError(f"Missing HD textures in {art}: {', '.join(missing)}")
+    for name, size in REQUIRED_ART.items():
+        with Image.open(paths[name]) as image:
+            if image.format != "PNG" or image.size != size:
+                raise ValueError(f"{paths[name]} must be a {size[0]}x{size[1]} PNG")
+            image.verify()
+
 
 # NoteLineTextures entries with their sizes in texels, doubled for the 2x art. TargetShadow keeps
 # its Extend of 8, BonusFill doubles it with its golden fill.
@@ -121,6 +190,7 @@ def build_upscale_overlay(game_data, destination_data, art=DEFAULT_ART):
     from gnf_texture import encode_gnf
     from PIL import Image
 
+    validate_art(art)
     written = []
     images = art / "export/images/performance"
     sources = sorted(images.glob("*.png")) + [art / name for name in EXTRA_IMAGES]

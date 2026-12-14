@@ -1,7 +1,7 @@
 <#
 Builds the single-file launcher build/dist/SingNova.exe with PyInstaller.
 
-The EXE contains the launcher, the overlay and song tools (../tools), the Xbox glyphs (../assets)
+The EXE contains the launcher, the overlay and song tools (../tools), HD textures and Xbox glyphs (../assets)
 and the SingNova host for each supported game. It contains no game data: everything game-specific
 is built on the user's machine from the user's own dump.
 
@@ -52,6 +52,10 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
 }
 & $venvPython -m pip install --disable-pip-version-check -q -r (Join-Path $here 'requirements-build.txt')
 if ($LASTEXITCODE -ne 0) { throw 'pip install failed.' }
+
+# Check the same texture names and sizes used by both overlay builders.
+& $venvPython -B -c "import sys; sys.path.insert(0, sys.argv[1]); from upscale_overlay import validate_art; validate_art()" (Join-Path $port 'tools')
+if ($LASTEXITCODE -ne 0) { throw 'HD texture validation failed.' }
 
 # Stage: hosts, tools, icon
 Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue

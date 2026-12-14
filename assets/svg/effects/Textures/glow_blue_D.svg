@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100" preserveAspectRatio="none">
+<title>glow_blue_D</title>
+<rect width="100" height="100"/>
+<defs><radialGradient id="g18" ><stop offset="0" stop-color="#0e6f84" stop-opacity="1"/><stop offset="0.22" stop-color="#0e6f84" stop-opacity="0.72"/><stop offset="0.52" stop-color="#0e6f84" stop-opacity="0.23"/><stop offset="0.8" stop-color="#0e6f84" stop-opacity="0.036"/><stop offset="1" stop-color="#0e6f84" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="50" cy="50" rx="31" ry="30" transform="rotate(79 50 50)" opacity="1" fill="url(#g18)"/>
+<defs><radialGradient id="g19" ><stop offset="0" stop-color="#106f84" stop-opacity="1"/><stop offset="0.22" stop-color="#106f84" stop-opacity="0.72"/><stop offset="0.52" stop-color="#106f84" stop-opacity="0.23"/><stop offset="0.8" stop-color="#106f84" stop-opacity="0.036"/><stop offset="1" stop-color="#106f84" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="48" cy="47" rx="20.150000000000002" ry="10" transform="rotate(79 48 47)" opacity="0.3" fill="url(#g19)"/>
+
+</svg>

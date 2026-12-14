@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 100 100" preserveAspectRatio="none">
+<title>note_detail</title>
+
+<defs><linearGradient id="g1" x2="0%" y2="100%"><stop offset="0" stop-color="#ffffff" stop-opacity="0.004"/><stop offset="0.02" stop-color="#ffffff" stop-opacity="0.004"/><stop offset="0.18" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="0.35" stop-color="#ffffff" stop-opacity="0.27"/><stop offset="0.48" stop-color="#ffffff" stop-opacity="0.498"/><stop offset="0.52" stop-color="#ffffff" stop-opacity="0.498"/><stop offset="0.59" stop-color="#ffffff" stop-opacity="0.43"/><stop offset="0.78" stop-color="#ffffff" stop-opacity="0.11"/><stop offset="0.98" stop-color="#ffffff" stop-opacity="0.004"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.004"/></linearGradient></defs>
+<rect x="-60" y="0" width="220" height="100" transform="" fill="url(#g1)"/>
+</svg>

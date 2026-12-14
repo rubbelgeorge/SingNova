@@ -52,7 +52,8 @@ SingNova-Data/
 | Language | Console language the game uses |
 | Song folder | Any folder; every subfolder with a `song.json` (up to four levels deep) is a song |
 | Original songs | Use the dump's `Pack0.psarc` in addition to the song folder |
-| Graphik fonts, HD textures | Optional folders that are built into the 4K overlay if you have them |
+| Graphik fonts | Optional folder for rendering text at 4K |
+| HD textures | Uses bundled `assets/` by default. Select a complete replacement folder or reset to restore the bundled textures. |
 
 ### Songs
 
@@ -85,6 +86,7 @@ The launcher also runs from source: `python launcher\singnova.py` (needs numpy a
 | `src/`, `cmake/` | Host code added to the shadPS4 runtime (song folders, native 4K, scoring, device service) |
 | `patches/` | Changes to shadPS4 v0.21.0, applied in order by `build.ps1` |
 | `tools/` | Overlay builders (4K render path patch, UI assets, fonts, textures) and `songpack.py` |
+| `assets/` | HD performance textures in `effects/`, `Performance/`, `export/` and `note_detail_fine.png`. SVG sources live in `svg/`. |
 | `assets/xbox-glyphs/` | Xbox button glyphs by Kenney (CC0) |
 | `launcher/` | The SingNova launcher |
 

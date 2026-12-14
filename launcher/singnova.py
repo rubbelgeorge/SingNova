@@ -37,8 +37,8 @@ TEXTS = {
         "Bei 1080p/720p läuft das Spiel ohne diese Anpassungen.",
         "fps": "Bildrate", "fps_60": "60 FPS", "fps_120": "120 FPS",
         "songs_dir": "Songordner", "browse": "Durchsuchen …", "original_songs": "Original-Songs des Dumps einbinden (Pack0.psarc)",
-        "fonts_dir": "Graphik-Schriften (optional)", "art_dir": "HD-Texturen (optional)",
-        "advanced_note": "Optionale Ordner werden beim Einrichten ins 4K-Overlay übernommen.",
+        "fonts_dir": "Graphik-Schriften (optional)", "art_dir": "HD-Texturen",
+        "advanced_note": "Standardmäßig sind die mitgelieferten HD-Texturen aktiv.",
         "offline_ui": "Online-, Shop- und Community-Menüs ausblenden (Ultimate Party, experimentell)",
         "logging": "Protokolldateien des Spiels schreiben (zur Fehlersuche)",
         "open_data": "Datenordner öffnen", "reset_path": "Zurücksetzen",
@@ -100,8 +100,8 @@ TEXTS = {
         "At 1080p/720p the game runs without these changes.",
         "fps": "Frame rate", "fps_60": "60 FPS", "fps_120": "120 FPS",
         "songs_dir": "Song folder", "browse": "Browse …", "original_songs": "Include the dump's original songs (Pack0.psarc)",
-        "fonts_dir": "Graphik fonts (optional)", "art_dir": "HD textures (optional)",
-        "advanced_note": "Optional folders are added to the 4K overlay during setup.",
+        "fonts_dir": "Graphik fonts (optional)", "art_dir": "HD textures",
+        "advanced_note": "Bundled HD textures are enabled by default.",
         "offline_ui": "Hide online, store and community menus (Ultimate Party, experimental)",
         "logging": "Write game log files (for troubleshooting)",
         "open_data": "Open data folder", "reset_path": "Reset",
@@ -562,6 +562,8 @@ class App:
         return page
 
     def default_folder_text(self, key):
+        if key == "art_dir":
+            return "SingNova / assets" if core.frozen() else str(core.bundled_art())
         return str(self.data_dir / "songs") if key == "songs_dir" else "–"
 
     def pick_folder(self, key, shown):
