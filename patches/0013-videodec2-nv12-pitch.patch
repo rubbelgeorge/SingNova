@@ -1,0 +1,77 @@
+diff --git a/src/core/libraries/videodec/videodec2.cpp b/src/core/libraries/videodec/videodec2.cpp
+index 30063d5d..e39bca26 100644
+--- a/src/core/libraries/videodec/videodec2.cpp
++++ b/src/core/libraries/videodec/videodec2.cpp
+@@ -18,7 +18,9 @@ static u64 ComputeFrameSizeBytes(s32 width, s32 height) {
+         return 0;
+     }
+ 
+-    const u32 aligned_width = Common::AlignUp<u32>((u32)width, 64);
++    // Upper bound for the linear R8 and R8G8 planes of Videodec::GetVideoTextureLayout: their
++    // pitch grows to a 256 byte multiple when the row count is odd (1380x1070 needs 1536).
++    const u32 aligned_width = Common::AlignUp<u32>((u32)width, 256);
+     const u32 aligned_height = Common::AlignUp<u32>((u32)height, 16);
+ 
+     const u64 pixels = (u64)aligned_width * (u64)aligned_height;
+diff --git a/src/core/libraries/videodec/videodec2_impl.cpp b/src/core/libraries/videodec/videodec2_impl.cpp
+index f6b7c196..e71460b3 100644
+--- a/src/core/libraries/videodec/videodec2_impl.cpp
++++ b/src/core/libraries/videodec/videodec2_impl.cpp
+@@ -130,13 +130,16 @@ s32 VdecDecoder::Decode(const OrbisVideodec2InputData& input_data,
+     const bool is_hevc = m_config_info.codec_type == OrbisVideodec2CodecType::Hevc;
+     const u64 info_size =
+         is_hevc ? sizeof(OrbisVideodec2HevcPictureInfo) : sizeof(OrbisVideodec2AvcPictureInfo);
++    // Same layout as sceVideodec: the guest builds linear R8 and R8G8 textures from the visible
++    // size, so rows must use their pitch and not the width aligned to 64.
++    const auto layout = Videodec::GetVideoTextureLayout(frame->width, frame->height);
+     Videodec::CopyNV12Data((u8*)frame_buffer.frame_buffer,
+-                           frame_buffer.frame_buffer_size - info_size, *frame);
++                           frame_buffer.frame_buffer_size - info_size, *frame, layout);
+     frame_buffer.is_accepted = true;
+ 
+     const auto width = Common::AlignUp<u32>(frame->width, 16);
+-    const auto pitch = Common::AlignUp<u32>(frame->width, 64);
+-    const auto height = Common::AlignUp<u32>(frame->height, 16);
++    const auto pitch = layout.luma_pitch;
++    const auto height = layout.height;
+ 
+     output_info.is_valid = true;
+     output_info.is_error_frame = false;
+@@ -146,7 +149,7 @@ s32 VdecDecoder::Decode(const OrbisVideodec2InputData& input_data,
+     output_info.frame_pitch = pitch;
+     output_info.frame_height = height;
+     output_info.frame_buffer = frame_buffer.frame_buffer;
+-    output_info.frame_buffer_size = (pitch * height * 3) / 2;
++    output_info.frame_buffer_size = layout.SizeBytes();
+ 
+     // Only set frameFormat and framePitchInBytes if the game uses the newer struct version.
+     if (output_info.this_size == sizeof(OrbisVideodec2OutputInfo)) {
+@@ -216,13 +219,16 @@ s32 VdecDecoder::Flush(OrbisVideodec2FrameBuffer& frame_buffer,
+     const bool is_hevc = m_config_info.codec_type == OrbisVideodec2CodecType::Hevc;
+     const u64 info_size =
+         is_hevc ? sizeof(OrbisVideodec2HevcPictureInfo) : sizeof(OrbisVideodec2AvcPictureInfo);
++    // Same layout as sceVideodec: the guest builds linear R8 and R8G8 textures from the visible
++    // size, so rows must use their pitch and not the width aligned to 64.
++    const auto layout = Videodec::GetVideoTextureLayout(frame->width, frame->height);
+     Videodec::CopyNV12Data((u8*)frame_buffer.frame_buffer,
+-                           frame_buffer.frame_buffer_size - info_size, *frame);
++                           frame_buffer.frame_buffer_size - info_size, *frame, layout);
+     frame_buffer.is_accepted = true;
+ 
+     const auto width = Common::AlignUp<u32>(frame->width, 16);
+-    const auto pitch = Common::AlignUp<u32>(frame->width, 64);
+-    const auto height = Common::AlignUp<u32>(frame->height, 16);
++    const auto pitch = layout.luma_pitch;
++    const auto height = layout.height;
+ 
+     output_info.is_valid = true;
+     output_info.is_error_frame = false;
+@@ -232,7 +238,7 @@ s32 VdecDecoder::Flush(OrbisVideodec2FrameBuffer& frame_buffer,
+     output_info.frame_pitch = pitch;
+     output_info.frame_height = height;
+     output_info.frame_buffer = frame_buffer.frame_buffer;
+-    output_info.frame_buffer_size = (pitch * height * 3) / 2;
++    output_info.frame_buffer_size = layout.SizeBytes();
+ 
+     // Only set frameFormat and framePitchInBytes if the game uses the newer struct version.
+     if (output_info.this_size == sizeof(OrbisVideodec2OutputInfo)) {

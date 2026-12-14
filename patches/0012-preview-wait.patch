@@ -1,0 +1,53 @@
+diff --git a/src/core/libraries/kernel/time.cpp b/src/core/libraries/kernel/time.cpp
+--- a/src/core/libraries/kernel/time.cpp
++++ b/src/core/libraries/kernel/time.cpp
+@@ -19,6 +19,8 @@
+ #include "core/libraries/libs.h"
+ #include "cadence_probe.h"
+ #include "hang_probe.h"
++#include "preview_wait.h"
++#include "core/libraries/kernel/threads/pthread.h"
+ 
+ #ifdef _WIN64
+ #include <intrin.h>
+@@ -71,7 +73,18 @@
+     const auto duration = std::chrono::nanoseconds(rqtp->tv_sec * 1'000'000'000 + rqtp->tv_nsec);
+     std::chrono::nanoseconds remain;
+     SingStarHost::HangProbe::WaitScope probe{"nanosleep", nullptr};
+-    const auto uninterrupted = Common::AccurateSleep(duration, &remain, interruptible);
++    bool uninterrupted = true;
++    if (duration >= std::chrono::milliseconds(32) && duration <= std::chrono::milliseconds(34) &&
++        g_curthread && g_curthread->name == "MpPipeAudio" && PreviewWait::InHandover()) {
++        std::unique_lock lock{*g_curthread->lock};
++        PreviewWait::wake.wait_for(lock, duration, [] {
++            return g_curthread->joiner && g_curthread->joiner->name == "Game:Main";
++        });
++        lock.unlock();
++        remain = std::chrono::nanoseconds::zero();
++    } else {
++        uninterrupted = Common::AccurateSleep(duration, &remain, interruptible);
++    }
+     if (rmtp) {
+         rmtp->tv_sec = remain.count() / 1'000'000'000;
+         rmtp->tv_nsec = remain.count() % 1'000'000'000;
+diff --git a/src/core/libraries/kernel/threads/pthread.cpp b/src/core/libraries/kernel/threads/pthread.cpp
+--- a/src/core/libraries/kernel/threads/pthread.cpp
++++ b/src/core/libraries/kernel/threads/pthread.cpp
+@@ -22,6 +22,7 @@
+ #include "core/libraries/kernel/threads/thread_state.h"
+ #include "core/libraries/libs.h"
+ #include "hang_probe.h"
++#include "preview_wait.h"
+ #include "core/memory.h"
+ #include "core/signals.h"
+ 
+@@ -145,6 +146,9 @@
+     }
+     /* Set the running thread to be the joiner: */
+     pthread->joiner = curthread;
++    if (pthread->name == "MpPipeAudio" && curthread->name == "Game:Main" && PreviewWait::Enabled()) {
++        PreviewWait::wake.notify_all();
++    }
+     {
+         std::scoped_lock lock{*curthread->lock};
+         curthread->join_target = pthread;

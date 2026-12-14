@@ -1,0 +1,25 @@
+diff --git a/src/core/file_sys/fs.cpp b/src/core/file_sys/fs.cpp
+--- a/src/core/file_sys/fs.cpp
++++ b/src/core/file_sys/fs.cpp
+@@ -13,6 +13,7 @@
+ #include "core/file_sys/devices/nop_device.h"
+ #include "core/file_sys/fs.h"
+ #include "native_4k.h"
++#include "song_folders.h"
+ 
+ namespace Core::FileSys {
+ 
+@@ -165,6 +166,13 @@
+     ASSERT_MSG(base, "Mount: base path does not resolve to a backend: {}", host_folder.string());
+     stack.push_back(std::move(base));
+ 
++    // Converted song folders appear as one more PackN.psarc on top of the game's own packs.
++    if (eligible_for_overlays) {
++        if (auto songs = SingStarHost::SongFolderBackend(host_folder, stack)) {
++            stack.insert(stack.begin(), std::move(songs));
++        }
++    }
++
+     m_mnt_pairs.emplace_back(host_folder, guest_folder_sanitized, read_only, std::move(stack));
+     LOG_INFO(Kernel_Fs, "Mounted '{}' -> '{}'", guest_folder_sanitized, host_folder.string());
+ }

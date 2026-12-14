@@ -1,0 +1,20 @@
+# Build dependencies and output
+/.deps/
+/out/
+/build.log
+/build-*.log
+
+# Launcher build
+/launcher/.venv/
+/launcher/build/
+/launcher/assets/
+__pycache__/
+
+# Never commit game data
+/dumps/
+/songs/
+/fonts/
+*.psarc
+*.pkg
+*.gnf
+eboot.bin

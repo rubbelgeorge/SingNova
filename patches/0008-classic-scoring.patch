@@ -1,0 +1,19 @@
+diff --git a/src/emulator.cpp b/src/emulator.cpp
+--- a/src/emulator.cpp
++++ b/src/emulator.cpp
+@@ -47,6 +47,7 @@
+ #include "core/memory.h"
+ #include "core/user_settings.h"
+ #include "emulator.h"
++#include "classic_scoring.h"
+ #include "native_4k.h"
+ #include "video_core/cache_storage.h"
+ #include "video_core/renderdoc.h"
+@@ -694,6 +695,7 @@
+         LOG_CRITICAL(Loader, "Failed to load game's eboot.bin: {}", guest_eboot_path);
+         std::quick_exit(0);
+     }
++    SingStarHost::InstallClassicScoring();
+ 
+ #ifdef ENABLE_DISCORD_RPC
+     // Discord RPC

@@ -1,0 +1,495 @@
+diff --git a/src/core/libraries/videoout/driver.cpp b/src/core/libraries/videoout/driver.cpp
+index 8d8d988..29daad1 100644
+--- a/src/core/libraries/videoout/driver.cpp
++++ b/src/core/libraries/videoout/driver.cpp
+@@ -1,6 +1,10 @@
+ // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include <algorithm>
++#include <array>
++#include <chrono>
++
+ #include "common/assert.h"
+ #include "common/debug.h"
+ #include "common/thread.h"
+@@ -18,6 +22,65 @@ extern std::unique_ptr<AmdGpu::Liverpool> liverpool;
+ 
+ namespace Libraries::VideoOut {
+ 
++namespace {
++
++using PacingClock = std::chrono::steady_clock;
++
++double ToMs(PacingClock::duration duration) {
++    return std::chrono::duration<double, std::milli>(duration).count();
++}
++
++double LateGapMs() {
++    return 1500.0 / EmulatorSettings.GetVblankFrequency();
++}
++
++struct FlipSourceStats {
++    u32 count = 0;
++    u32 late = 0;
++    u32 same_buffer = 0;
++    u32 arg_jumps = 0;
++    double max_gap_ms = 0.0;
++    PacingClock::time_point last{};
++    s32 last_index = 0;
++    s64 last_arg = 0;
++    bool has_last = false;
++
++    void Note(PacingClock::time_point now, s32 index, s64 flip_arg) {
++        if (has_last) {
++            const double gap = ToMs(now - last);
++            max_gap_ms = std::max(max_gap_ms, gap);
++            late += gap > LateGapMs() ? 1 : 0;
++            same_buffer += index == last_index ? 1 : 0;
++            arg_jumps += flip_arg != last_arg + 1 ? 1 : 0;
++        }
++        last = now;
++        last_index = index;
++        last_arg = flip_arg;
++        has_last = true;
++        ++count;
++    }
++
++    void ResetWindow() {
++        count = late = same_buffer = arg_jumps = 0;
++        max_gap_ms = 0.0;
++    }
++};
++
++struct PacingProbe {
++    std::mutex lock;
++    FlipSourceStats game;
++    FlipSourceStats ready;
++};
++
++PacingProbe pacing_probe;
++
++} // namespace
++
++void NoteGameFlip(s32 index, s64 flip_arg) {
++    std::scoped_lock lock{pacing_probe.lock};
++    pacing_probe.game.Note(PacingClock::now(), index, flip_arg);
++}
++
+ constexpr static bool Is32BppPixelFormat(PixelFormat format) {
+     switch (format) {
+     case PixelFormat::A8R8G8B8Srgb:
+@@ -291,6 +354,10 @@ void VideoOutDriver::DrawLastFrame() {
+ 
+ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
+                                 bool is_eop /*= false*/) {
++    {
++        std::scoped_lock lock{pacing_probe.lock};
++        pacing_probe.ready.Note(PacingClock::now(), index, flip_arg);
++    }
+     {
+         std::unique_lock lock{port->port_mutex};
+         if (index != -1 && port->flip_status.flip_pending_num > 16) {
+@@ -345,8 +412,24 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
+ 
+     Common::AccurateTimer timer{vblank_period};
+ 
+-    const auto receive_request = [this] -> Request {
++    struct PresentStats {
++        u32 vblanks = 0;
++        u32 gated = 0;
++        u32 shown = 0;
++        u32 repeats = 0;
++        std::array<u32, 3> held{};
++        size_t queue_max = 0;
++        double present_max_ms = 0.0;
++        double tick_min_ms = 0.0;
++        double tick_max_ms = 0.0;
++    } stats;
++    u64 vblanks_since_shown = 0;
++    auto window_start = PacingClock::now();
++    auto last_tick = window_start;
++
++    const auto receive_request = [this, &stats] -> Request {
+         std::scoped_lock lk{mutex};
++        stats.queue_max = std::max(stats.queue_max, requests.size());
+         if (!requests.empty()) {
+             const auto request = requests.front();
+             requests.pop();
+@@ -364,11 +447,20 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
+             continue;
+         }
+ 
++        const auto tick = PacingClock::now();
++        const double tick_ms = ToMs(tick - last_tick);
++        last_tick = tick;
++        stats.tick_min_ms = stats.vblanks == 0 ? tick_ms : std::min(stats.tick_min_ms, tick_ms);
++        stats.tick_max_ms = std::max(stats.tick_max_ms, tick_ms);
++        ++stats.vblanks;
++        ++vblanks_since_shown;
++
+         // Check if it's time to take a request.
+         auto& vblank_status = main_port.vblank_status;
+         if (vblank_status.count % (main_port.flip_rate + 1) == 0) {
+             const auto request = receive_request();
+             if (!request) {
++                stats.repeats += main_port.is_open ? 1 : 0;
+                 if (timer.GetTotalWait().count() < 0) { // Dont draw too fast
+                     if (!main_port.is_open) {
+                         DrawBlankFrame();
+@@ -377,9 +469,41 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
+                     }
+                 }
+             } else {
++                const auto present_start = PacingClock::now();
+                 Flip(request);
+                 FRAME_END;
++                stats.present_max_ms =
++                    std::max(stats.present_max_ms, ToMs(PacingClock::now() - present_start));
++                ++stats.shown;
++                ++stats.held[std::min<u64>(vblanks_since_shown, 3) - 1];
++                vblanks_since_shown = 0;
++            }
++        } else {
++            ++stats.gated;
++        }
++
++        if (tick - window_start >= std::chrono::seconds(1)) {
++            FlipSourceStats game;
++            FlipSourceStats ready;
++            {
++                std::scoped_lock lock{pacing_probe.lock};
++                game = pacing_probe.game;
++                ready = pacing_probe.ready;
++                pacing_probe.game.ResetWindow();
++                pacing_probe.ready.ResetWindow();
+             }
++            LOG_INFO(Lib_VideoOut,
++                     "Pacing {:.2f}s vblanks={} flip_rate={} | game flips={} late={} "
++                     "max_gap={:.1f}ms same_buffer={} arg_jumps={} | ready flips={} late={} "
++                     "max_gap={:.1f}ms | shown={} gated={} repeats={} hold 1/2/3+={}/{}/{} "
++                     "queue_max={} present_max={:.1f}ms tick={:.1f}-{:.1f}ms",
++                     ToMs(tick - window_start) / 1000.0, stats.vblanks, main_port.flip_rate,
++                     game.count, game.late, game.max_gap_ms, game.same_buffer, game.arg_jumps,
++                     ready.count, ready.late, ready.max_gap_ms, stats.shown, stats.gated,
++                     stats.repeats, stats.held[0], stats.held[1], stats.held[2], stats.queue_max,
++                     stats.present_max_ms, stats.tick_min_ms, stats.tick_max_ms);
++            stats = {};
++            window_start = tick;
+         }
+ 
+         {
+diff --git a/src/core/libraries/videoout/driver.h b/src/core/libraries/videoout/driver.h
+index ca2b645..05e8e44 100644
+--- a/src/core/libraries/videoout/driver.h
++++ b/src/core/libraries/videoout/driver.h
+@@ -66,6 +66,8 @@ struct VideoOutPort {
+     }
+ };
+ 
++void NoteGameFlip(s32 index, s64 flip_arg);
++
+ struct ServiceThreadParams {
+     u32 unknown;
+     bool set_priority;
+diff --git a/src/core/libraries/videoout/video_out.cpp b/src/core/libraries/videoout/video_out.cpp
+index 1cf6d2a..80d0218 100644
+--- a/src/core/libraries/videoout/video_out.cpp
++++ b/src/core/libraries/videoout/video_out.cpp
+@@ -139,7 +139,7 @@ s32 PS4_SYSV_ABI sceVideoOutRegisterBuffers(s32 handle, s32 startIndex, void* co
+ }
+ 
+ s32 PS4_SYSV_ABI sceVideoOutSetFlipRate(s32 handle, s32 rate) {
+-    LOG_TRACE(Lib_VideoOut, "called");
++    LOG_INFO(Lib_VideoOut, "handle = {}, rate = {}", handle, rate);
+     driver->GetPort(handle)->flip_rate = rate;
+     return ORBIS_OK;
+ }
+@@ -176,6 +176,7 @@ s32 PS4_SYSV_ABI sceVideoOutSubmitFlip(s32 handle, s32 bufferIndex, s32 flipMode
+     LOG_DEBUG(Lib_VideoOut, "bufferIndex = {}, flipMode = {}, flipArg = {}", bufferIndex, flipMode,
+               flipArg);
+ 
++    NoteGameFlip(bufferIndex, flipArg);
+     if (!driver->SubmitFlip(port, bufferIndex, flipArg)) {
+         LOG_ERROR(Lib_VideoOut, "Flip queue is full");
+         return ORBIS_VIDEO_OUT_ERROR_FLIP_QUEUE_FULL;
+@@ -348,6 +349,7 @@ s32 sceVideoOutSubmitEopFlip(s32 handle, u32 buf_id, u32 mode, s64 flip_arg, voi
+         return ORBIS_VIDEO_OUT_ERROR_INVALID_HANDLE;
+     }
+ 
++    NoteGameFlip(static_cast<s32>(buf_id), flip_arg);
+     Platform::IrqC::Instance()->RegisterOnce(
+         Platform::InterruptId::GfxFlip, [=](Platform::InterruptId irq) {
+             ASSERT_MSG(irq == Platform::InterruptId::GfxFlip, "An unexpected IRQ occured");
+diff --git a/src/core/libraries/kernel/time.cpp b/src/core/libraries/kernel/time.cpp
+index f0ba468..033b211 100644
+--- a/src/core/libraries/kernel/time.cpp
++++ b/src/core/libraries/kernel/time.cpp
+@@ -1,7 +1,12 @@
+ // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include <algorithm>
++#include <array>
++#include <chrono>
+ #include <ctime>
++#include <mutex>
++#include <string>
+ #include <thread>
+ 
+ #include "common/assert.h"
+@@ -12,9 +17,11 @@
+ #include "core/libraries/kernel/posix_error.h"
+ #include "core/libraries/kernel/time.h"
+ #include "core/libraries/libs.h"
++#include "cadence_probe.h"
+ #include "hang_probe.h"
+ 
+ #ifdef _WIN64
++#include <intrin.h>
+ #include <windows.h>
+ #include "common/ntapi.h"
+ #else
+@@ -461,7 +468,101 @@ s32 PS4_SYSV_ABI posix_gettimeofday(OrbisKernelTimeval* tp, OrbisKernelTimezone*
+ #endif
+ }
+ 
++#ifdef _WIN64
++namespace {
++
++// Return addresses in CUSA00501 01.00, at the image base of 0x01000000 that the analysis uses:
++// the game's clock helper after calling sceKernelGettimeofday, the UI frame timer after calling
++// the clock, and the UI document update after calling the frame timer.
++constexpr u64 GameClockReturn = 0x01376990;
++constexpr u64 UiFrameTimerReturn = 0x0128f32e;
++constexpr u64 UiDocumentUpdateReturn = 0x0128a25e;
++constexpr size_t FrameTimerSlot = 6;
++constexpr size_t DocumentUpdateSlot = 10;
++constexpr size_t ScanSlots = 48;
++
++struct UiClockProbe {
++    using Clock = std::chrono::steady_clock;
++
++    std::mutex lock;
++    Clock::time_point window_start{};
++    Clock::time_point last_update{};
++    u32 clock_calls = 0;
++    u32 frame_timer_calls = 0;
++    u32 updates = 0;
++    std::array<u32, 4> gaps{};
++    double gap_min_ms = 0.0;
++    double gap_max_ms = 0.0;
++    std::string update_thread;
++};
++
++UiClockProbe ui_clock_probe;
++
++bool FindGameClockCall(const u64* stack, bool& is_document_update) {
++    for (size_t slot = 0; slot < ScanSlots; ++slot) {
++        const u64 clock_return = stack[slot];
++        if ((clock_return & 0xfff) != (GameClockReturn & 0xfff)) {
++            continue;
++        }
++        const u64 base = clock_return - GameClockReturn;
++        if (stack[slot + FrameTimerSlot] != base + UiFrameTimerReturn) {
++            return false;
++        }
++        is_document_update = stack[slot + DocumentUpdateSlot] == base + UiDocumentUpdateReturn;
++        return true;
++    }
++    return false;
++}
++
++void NoteGameClockCall(const u64* stack) {
++    using namespace std::chrono;
++    bool is_document_update = false;
++    const bool is_frame_timer = FindGameClockCall(stack, is_document_update);
++    const auto now = UiClockProbe::Clock::now();
++
++    auto& probe = ui_clock_probe;
++    std::scoped_lock lock{probe.lock};
++    if (probe.window_start == UiClockProbe::Clock::time_point{}) {
++        probe.window_start = now;
++    }
++    ++probe.clock_calls;
++    probe.frame_timer_calls += is_frame_timer ? 1 : 0;
++    if (is_document_update) {
++        if (probe.last_update != UiClockProbe::Clock::time_point{}) {
++            const double gap = duration<double, std::milli>(now - probe.last_update).count();
++            probe.gap_min_ms = probe.updates == 0 ? gap : std::min(probe.gap_min_ms, gap);
++            probe.gap_max_ms = std::max(probe.gap_max_ms, gap);
++            ++probe.gaps[gap < 12.0 ? 0 : gap < 22.0 ? 1 : gap < 40.0 ? 2 : 3];
++        }
++        probe.last_update = now;
++        ++probe.updates;
++        if (probe.update_thread.empty()) {
++            probe.update_thread = Common::GetCurrentThreadName();
++        }
++    }
++    if (now - probe.window_start < seconds(1)) {
++        return;
++    }
++    LOG_INFO(Kernel,
++             "UiClock {:.2f}s: ui_updates={} gaps <12/12-22/22-40/40+ms={}/{}/{}/{} "
++             "gap={:.1f}-{:.1f}ms frame_timer_calls={} clock_calls={} thread={}",
++             duration<double>(now - probe.window_start).count(), probe.updates, probe.gaps[0],
++             probe.gaps[1], probe.gaps[2], probe.gaps[3], probe.gap_min_ms, probe.gap_max_ms,
++             probe.frame_timer_calls, probe.clock_calls, probe.update_thread);
++    probe.window_start = now;
++    probe.clock_calls = probe.frame_timer_calls = probe.updates = 0;
++    probe.gaps = {};
++    probe.gap_min_ms = probe.gap_max_ms = 0.0;
++    probe.update_thread.clear();
++}
++
++} // namespace
++#endif
++
+ s32 PS4_SYSV_ABI sceKernelGettimeofday(OrbisKernelTimeval* tp) {
++#ifdef _WIN64
++    NoteGameClockCall(static_cast<const u64*>(_AddressOfReturnAddress()));
++#endif
+     if (const auto ret = posix_gettimeofday(tp, nullptr); ret < 0) {
+         return ErrnoToSceKernelError(*__Error());
+     }
+@@ -572,6 +673,49 @@ s32 PS4_SYSV_ABI sceKernelSettimeofday(OrbisKernelTimeval* _tv, OrbisKernelTimez
+     return ret;
+ }
+ 
++#ifdef _WIN64
++#define PROBED_CLOCK(source, call)                                                         \
++    SingStarHost::CadenceProbe::NoteGuestCall(source, _AddressOfReturnAddress());                  \
++    return call;
++
++static u64 PS4_SYSV_ABI ProbedGetProcessTime() {
++    PROBED_CLOCK("GetProcessTime", sceKernelGetProcessTime())
++}
++
++static u64 PS4_SYSV_ABI ProbedGetProcessTimeCounter() {
++    PROBED_CLOCK("GetProcessTimeCounter", sceKernelGetProcessTimeCounter())
++}
++
++static u64 PS4_SYSV_ABI ProbedReadTsc() {
++    PROBED_CLOCK("ReadTsc", sceKernelReadTsc())
++}
++
++static s32 PS4_SYSV_ABI ProbedPosixClockGettime(u32 clock_id, OrbisKernelTimespec* ts) {
++    PROBED_CLOCK("clock_gettime", posix_clock_gettime(clock_id, ts))
++}
++
++static s32 PS4_SYSV_ABI ProbedClockGettime(const u32 clock_id, OrbisKernelTimespec* ts) {
++    PROBED_CLOCK("ClockGettime", sceKernelClockGettime(clock_id, ts))
++}
++
++static s32 PS4_SYSV_ABI ProbedPosixGettimeofday(OrbisKernelTimeval* tp, OrbisKernelTimezone* tz) {
++    PROBED_CLOCK("gettimeofday", posix_gettimeofday(tp, tz))
++}
++
++static s32 PS4_SYSV_ABI ProbedGettimeofday(OrbisKernelTimeval* tp) {
++    PROBED_CLOCK("Gettimeofday", sceKernelGettimeofday(tp))
++}
++#undef PROBED_CLOCK
++#else
++#define ProbedGetProcessTime sceKernelGetProcessTime
++#define ProbedGetProcessTimeCounter sceKernelGetProcessTimeCounter
++#define ProbedReadTsc sceKernelReadTsc
++#define ProbedPosixClockGettime posix_clock_gettime
++#define ProbedClockGettime sceKernelClockGettime
++#define ProbedPosixGettimeofday posix_gettimeofday
++#define ProbedGettimeofday sceKernelGettimeofday
++#endif
++
+ void RegisterTime(Core::Loader::SymbolsResolver* sym) {
+     clock = std::make_unique<Common::NativeClock>();
+     initial_ptc = clock->GetUptime();
+@@ -587,29 +731,29 @@ void RegisterTime(Core::Loader::SymbolsResolver* sym) {
+     LIB_FUNCTION("QcteRwbsnV0", "libScePosix", 1, "libkernel", posix_usleep);
+     LIB_FUNCTION("0wu33hunNdE", "libkernel", 1, "libkernel", posix_sleep);
+     LIB_FUNCTION("0wu33hunNdE", "libScePosix", 1, "libkernel", posix_sleep);
+-    LIB_FUNCTION("lLMT9vJAck0", "libkernel", 1, "libkernel", posix_clock_gettime);
+-    LIB_FUNCTION("lLMT9vJAck0", "libScePosix", 1, "libkernel", posix_clock_gettime);
++    LIB_FUNCTION("lLMT9vJAck0", "libkernel", 1, "libkernel", ProbedPosixClockGettime);
++    LIB_FUNCTION("lLMT9vJAck0", "libScePosix", 1, "libkernel", ProbedPosixClockGettime);
+     LIB_FUNCTION("smIj7eqzZE8", "libkernel", 1, "libkernel", posix_clock_getres);
+     LIB_FUNCTION("smIj7eqzZE8", "libScePosix", 1, "libkernel", posix_clock_getres);
+-    LIB_FUNCTION("n88vx3C5nW8", "libkernel", 1, "libkernel", posix_gettimeofday);
+-    LIB_FUNCTION("n88vx3C5nW8", "libScePosix", 1, "libkernel", posix_gettimeofday);
++    LIB_FUNCTION("n88vx3C5nW8", "libkernel", 1, "libkernel", ProbedPosixGettimeofday);
++    LIB_FUNCTION("n88vx3C5nW8", "libScePosix", 1, "libkernel", ProbedPosixGettimeofday);
+     LIB_FUNCTION("ChCOChPU-YM", "libkernel", 1, "libkernel", sceKernelSettimeofday);
+     LIB_FUNCTION("VdXIDAbJ3tQ", "libScePosix", 1, "libkernel", posix_settimeofday);
+     LIB_FUNCTION("d7nUj1LOdDU", "libScePosix", 1, "libkernel", posix_clock_settime);
+ 
+     // Orbis
+-    LIB_FUNCTION("4J2sUJmuHZQ", "libkernel", 1, "libkernel", sceKernelGetProcessTime);
+-    LIB_FUNCTION("fgxnMeTNUtY", "libkernel", 1, "libkernel", sceKernelGetProcessTimeCounter);
++    LIB_FUNCTION("4J2sUJmuHZQ", "libkernel", 1, "libkernel", ProbedGetProcessTime);
++    LIB_FUNCTION("fgxnMeTNUtY", "libkernel", 1, "libkernel", ProbedGetProcessTimeCounter);
+     LIB_FUNCTION("BNowx2l588E", "libkernel", 1, "libkernel",
+                  sceKernelGetProcessTimeCounterFrequency);
+-    LIB_FUNCTION("-2IRUCO--PM", "libkernel", 1, "libkernel", sceKernelReadTsc);
++    LIB_FUNCTION("-2IRUCO--PM", "libkernel", 1, "libkernel", ProbedReadTsc);
+     LIB_FUNCTION("1j3S3n-tTW4", "libkernel", 1, "libkernel", sceKernelGetTscFrequency);
+     LIB_FUNCTION("QvsZxomvUHs", "libkernel", 1, "libkernel", sceKernelNanosleep);
+     LIB_FUNCTION("1jfXLRVzisc", "libkernel", 1, "libkernel", sceKernelUsleep);
+     LIB_FUNCTION("-ZR+hG7aDHw", "libkernel", 1, "libkernel", sceKernelSleep);
+-    LIB_FUNCTION("QBi7HCK03hw", "libkernel", 1, "libkernel", sceKernelClockGettime);
++    LIB_FUNCTION("QBi7HCK03hw", "libkernel", 1, "libkernel", ProbedClockGettime);
+     LIB_FUNCTION("wRYVA5Zolso", "libkernel", 1, "libkernel", sceKernelClockGetres);
+-    LIB_FUNCTION("ejekcaNQNq0", "libkernel", 1, "libkernel", sceKernelGettimeofday);
++    LIB_FUNCTION("ejekcaNQNq0", "libkernel", 1, "libkernel", ProbedGettimeofday);
+     LIB_FUNCTION("kOcnerypnQA", "libkernel", 1, "libkernel", sceKernelGettimezone);
+     LIB_FUNCTION("0NTHN1NKONI", "libkernel", 1, "libkernel", sceKernelConvertLocaltimeToUtc);
+     LIB_FUNCTION("-o5uEDpN+oY", "libkernel", 1, "libkernel", sceKernelConvertUtcToLocaltime);
+diff --git a/src/core/libraries/audio/audioout.cpp b/src/core/libraries/audio/audioout.cpp
+index baa2253..6a7a511 100644
+--- a/src/core/libraries/audio/audioout.cpp
++++ b/src/core/libraries/audio/audioout.cpp
+@@ -18,6 +18,7 @@
+ #include "core/libraries/audio/audioout_error.h"
+ #include "core/libraries/kernel/time.h"
+ #include "core/libraries/libs.h"
++#include "cadence_probe.h"
+ 
+ namespace Libraries::AudioOut {
+ 
+@@ -559,6 +560,8 @@ s32 PS4_SYSV_ABI sceAudioOutGetPortState(s32 handle, OrbisAudioOutPortState* sta
+ 
+ s32 PS4_SYSV_ABI sceAudioOutOutput(s32 handle, void* ptr) {
+     LOG_TRACE(Lib_AudioOut, "(STUBBED) called, handle={:#x}, ptr={}", handle, fmt::ptr(ptr));
++    SingStarHost::CadenceProbe::NoteKeyed(ptr ? "AudioOutOutput" : "AudioOutWait",
++                                          static_cast<u32>(handle));
+ 
+     if (lazy_init.load(std::memory_order_relaxed) == 0 || audio == nullptr) {
+         LOG_ERROR(Lib_AudioOut, "audio is not init");
+@@ -617,6 +620,9 @@ s32 PS4_SYSV_ABI sceAudioOutOutput(s32 handle, void* ptr) {
+ }
+ 
+ s32 PS4_SYSV_ABI sceAudioOutOutputs(OrbisAudioOutOutputParam* param, u32 num) {
++    if (param && num > 0) {
++        SingStarHost::CadenceProbe::NoteKeyed("AudioOutOutputs", static_cast<u32>(param[0].handle));
++    }
+     if (param) {
+         LOG_TRACE(Lib_AudioOut, "(STUBBED) called, param={}, num={}", fmt::ptr(param), num);
+         for (u32 i = 0; i < num; i++) {
+diff --git a/src/core/libraries/videodec/videodec.cpp b/src/core/libraries/videodec/videodec.cpp
+index bc2a393..0e13419 100644
+--- a/src/core/libraries/videodec/videodec.cpp
++++ b/src/core/libraries/videodec/videodec.cpp
+@@ -4,6 +4,7 @@
+ #include "common/alignment.h"
+ #include "common/logging/log.h"
+ #include "core/libraries/libs.h"
++#include "cadence_probe.h"
+ #include "core/libraries/videodec/videodec.h"
+ #include "core/libraries/videodec/videodec_error.h"
+ #include "core/libraries/videodec/videodec_impl.h"
+@@ -76,6 +77,8 @@ int PS4_SYSV_ABI sceVideodecDecode(OrbisVideodecCtrl* pCtrlIn,
+                                    OrbisVideodecFrameBuffer* pFrameBufferInOut,
+                                    OrbisVideodecPictureInfo* pPictureInfoOut) {
+     LOG_TRACE(Lib_Videodec, "called");
++    SingStarHost::CadenceProbe::NoteKeyed("VideodecDecode",
++                                          pCtrlIn ? reinterpret_cast<u64>(pCtrlIn->handle) : 0);
+     if (!pCtrlIn || !pInputDataIn || !pPictureInfoOut) {
+         LOG_ERROR(Lib_Videodec, "Invalid arguments");
+         return ORBIS_VIDEODEC_ERROR_ARGUMENT_POINTER;

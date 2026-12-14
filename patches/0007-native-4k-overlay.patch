@@ -1,0 +1,62 @@
+diff --git a/src/core/file_sys/fs.cpp b/src/core/file_sys/fs.cpp
+--- a/src/core/file_sys/fs.cpp
++++ b/src/core/file_sys/fs.cpp
+@@ -12,6 +12,7 @@
+ #include "core/file_sys/devices/logger.h"
+ #include "core/file_sys/devices/nop_device.h"
+ #include "core/file_sys/fs.h"
++#include "native_4k.h"
+ 
+ namespace Core::FileSys {
+ 
+@@ -152,6 +153,14 @@
+         }
+     }
+ 
++    if (eligible_for_overlays) {
++        if (const auto* path = SingStarHost::Native4KOverlay(host_folder)) {
++            if (auto overlay = CreateBackend(*path, /*read_only=*/true)) {
++                stack.push_back(std::move(overlay));
++            }
++        }
++    }
++
+     std::shared_ptr<IBackend> base = CreateBackend(host_folder, read_only);
+     ASSERT_MSG(base, "Mount: base path does not resolve to a backend: {}", host_folder.string());
+     stack.push_back(std::move(base));
+@@ -270,6 +279,16 @@
+         path_type != HostPathType::Base && !ignore_game_patches &&
+         std::filesystem::exists(patch_path)) {
+         return patch_path;
++    }
++
++    if ((mount->mount == "/app0" || mount->mount == "/hostapp") &&
++        path_type == HostPathType::Default) {
++        if (const auto* overlay = SingStarHost::Native4KOverlay(mount->host_path)) {
++            const auto candidate = *overlay / rel_path;
++            if (std::filesystem::exists(candidate)) {
++                return candidate;
++            }
++        }
+     }
+ 
+     if (!NeedsCaseInsensitiveSearch || !host_backed) {
+diff --git a/src/emulator.cpp b/src/emulator.cpp
+--- a/src/emulator.cpp
++++ b/src/emulator.cpp
+@@ -47,6 +47,7 @@
+ #include "core/memory.h"
+ #include "core/user_settings.h"
+ #include "emulator.h"
++#include "native_4k.h"
+ #include "video_core/cache_storage.h"
+ #include "video_core/renderdoc.h"
+ 
+@@ -450,6 +451,7 @@
+                         append_log);
+ 
+     auto guest_eboot_path = "/app0/" + eboot_name.generic_string();
++    SingStarHost::ConfigureNative4K(mnt->GetHostPath(guest_eboot_path));
+ 
+     auto& game_info = Common::ElfInfo::Instance();
+     game_info.initialized = true;

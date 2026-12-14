@@ -1,0 +1,166 @@
+diff --git a/src/core/libraries/videodec/video_utils.h b/src/core/libraries/videodec/video_utils.h
+--- a/src/core/libraries/videodec/video_utils.h
++++ b/src/core/libraries/videodec/video_utils.h
+@@ -10,5 +10,17 @@
+ namespace Libraries::Videodec {
+ 
++struct NV12Layout {
++    u32 luma_pitch;
++    u32 chroma_pitch;
++    u32 height;
++
++    u64 SizeBytes() const {
++        return u64{luma_pitch} * height + u64{chroma_pitch} * (height / 2);
++    }
++};
++
++NV12Layout GetVideoTextureLayout(u32 width, u32 height);
+ void CopyNV12Data(u8* dst, u64 max_size, const AVFrame& src);
++void CopyNV12Data(u8* dst, u64 max_size, const AVFrame& src, const NV12Layout& layout);
+ 
+ }
+diff --git a/src/core/libraries/videodec/video_utils.cpp b/src/core/libraries/videodec/video_utils.cpp
+--- a/src/core/libraries/videodec/video_utils.cpp
++++ b/src/core/libraries/videodec/video_utils.cpp
+@@ -6,4 +6,5 @@
+ #include "common/alignment.h"
+ #include "common/assert.h"
++#include "video_core/texture_cache/tile.h"
+ 
+ #include <libavutil/frame.h>
+@@ -13,37 +14,39 @@
+ namespace Libraries::Videodec {
+ 
+-void CopyNV12Data(u8* dst, u64 max_size, const AVFrame& src) {
+-    const auto dst_pitch = Common::AlignUp<u32>(src.width, 64);
+-    const auto dst_height = Common::AlignUp<u32>(src.height, 16);
++NV12Layout GetVideoTextureLayout(u32 width, u32 height) {
++    // The guest creates separate linear R8 and R8G8 textures from the visible dimensions.
++    const auto luma_pitch = std::get<0>(VideoCore::ImageSizeLinearAligned(width, height, 8, 1));
++    const auto chroma_pitch =
++        std::get<0>(VideoCore::ImageSizeLinearAligned(width / 2, height / 2, 16, 1));
++    return {luma_pitch, u32{chroma_pitch} * 2, Common::AlignUp(height, 16u)};
++}
+ 
+-    ASSERT(((dst_pitch * dst_height * 3) / 2) <= max_size);
+-
+-    const auto luma_dst = dst;
+-    const auto chroma_dst = dst + dst_pitch * dst_height;
+-
+-    if (src.width != dst_pitch) {
+-        for (u32 y = 0; y < src.height; ++y) {
+-            std::memcpy(luma_dst + y * dst_pitch, src.data[0] + y * src.linesize[0], src.width);
++static void CopyPlane(u8* dst, u32 dst_pitch, u32 dst_rows, const u8* src, int src_pitch,
++                      u32 src_rows, u32 width) {
++    if (dst_pitch == width && src_pitch == width) {
++        std::memcpy(dst, src, size_t{width} * src_rows);
++    } else {
++        for (u32 row = 0; row < src_rows; ++row) {
++            std::memcpy(dst + row * dst_pitch, src + row * src_pitch, width);
+         }
+-        for (u32 y = 0; y < src.height / 2; ++y) {
+-            std::memcpy(chroma_dst + y * dst_pitch, src.data[1] + y * src.linesize[1], src.width);
+-        }
+-    } else {
+-        std::memcpy(luma_dst, src.data[0], src.width * src.height);
+-        std::memcpy(chroma_dst, src.data[1], (src.width * src.height) / 2);
+     }
+-
+-    if (src.height != dst_height) {
+-        // Extend the data vertically to the crop space
+-        const auto ly = src.height - 1;
+-        for (u32 y = src.height; y < dst_height; ++y) {
+-            std::memcpy(luma_dst + y * dst_pitch, src.data[0] + ly * src.linesize[0], src.width);
+-        }
+-        const auto cy = (src.height / 2) - 1;
+-        for (u32 y = src.height / 2; y < dst_height / 2; ++y) {
+-            std::memcpy(chroma_dst + y * dst_pitch, src.data[1] + cy * src.linesize[1], src.width);
+-        }
++    const auto last_row = src + (src_rows - 1) * src_pitch;
++    for (u32 row = src_rows; row < dst_rows; ++row) {
++        std::memcpy(dst + row * dst_pitch, last_row, width);
+     }
+ }
+ 
++void CopyNV12Data(u8* dst, u64 max_size, const AVFrame& src) {
++    const auto pitch = Common::AlignUp<u32>(src.width, 64);
++    CopyNV12Data(dst, max_size, src, {pitch, pitch, Common::AlignUp<u32>(src.height, 16)});
++}
++
++void CopyNV12Data(u8* dst, u64 max_size, const AVFrame& src, const NV12Layout& layout) {
++    ASSERT(layout.SizeBytes() <= max_size);
++    CopyPlane(dst, layout.luma_pitch, layout.height, src.data[0], src.linesize[0], src.height,
++              src.width);
++    CopyPlane(dst + u64{layout.luma_pitch} * layout.height, layout.chroma_pitch, layout.height / 2,
++              src.data[1], src.linesize[1], src.height / 2, src.width);
++}
++
+ } // namespace Libraries::Videodec
+diff --git a/src/core/libraries/videodec/videodec_impl.h b/src/core/libraries/videodec/videodec_impl.h
+--- a/src/core/libraries/videodec/videodec_impl.h
++++ b/src/core/libraries/videodec/videodec_impl.h
+@@ -29,5 +29,6 @@
+ 
+ private:
+-    s32 ValidateOutputBuffer(const AVFrame& frame, const OrbisVideodecFrameBuffer& buffer);
++    s32 ValidateOutputBuffer(const AVFrame& frame, const OrbisVideodecFrameBuffer& buffer,
++                             u64 required);
+     AVFrame* ConvertNV12Frame(AVFrame& frame);
+ 
+diff --git a/src/core/libraries/videodec/videodec_impl.cpp b/src/core/libraries/videodec/videodec_impl.cpp
+--- a/src/core/libraries/videodec/videodec_impl.cpp
++++ b/src/core/libraries/videodec/videodec_impl.cpp
+@@ -35,8 +35,5 @@
+ 
+ s32 VdecDecoder::ValidateOutputBuffer(const AVFrame& frame,
+-                                      const OrbisVideodecFrameBuffer& buffer) {
+-    const u64 pitch = Common::AlignUp<u32>(frame.width, 64);
+-    const u64 height = Common::AlignUp<u32>(frame.height, 16);
+-    const u64 required = pitch * height * 3 / 2;
++                                      const OrbisVideodecFrameBuffer& buffer, u64 required) {
+     if (!mLoggedOutputBuffer) {
+         LOG_INFO(Lib_Videodec, "Decoded {}x{}: frame buffer={} bytes, required={} bytes",
+@@ -110,5 +107,6 @@
+     }
+ 
+-    const auto buffer_result = ValidateOutputBuffer(*frame, pFrameBufferInOut);
++    const auto layout = GetVideoTextureLayout(frame->width, frame->height);
++    const auto buffer_result = ValidateOutputBuffer(*frame, pFrameBufferInOut, layout.SizeBytes());
+     if (buffer_result != ORBIS_OK) {
+         av_packet_free(&packet);
+@@ -124,9 +122,10 @@
+     }
+ 
+-    CopyNV12Data((u8*)pFrameBufferInOut.pFrameBuffer, pFrameBufferInOut.frameBufferSize, *frame);
++    CopyNV12Data((u8*)pFrameBufferInOut.pFrameBuffer, pFrameBufferInOut.frameBufferSize, *frame,
++                 layout);
+ 
+     const auto width = Common::AlignUp<u32>(frame->width, 16);
+-    const auto pitch = Common::AlignUp<u32>(frame->width, 64);
+-    const auto height = Common::AlignUp<u32>(frame->height, 16);
++    const auto pitch = layout.luma_pitch;
++    const auto height = layout.height;
+ 
+     pPictureInfoOut.isValid = true;
+@@ -186,5 +185,6 @@
+     }
+ 
+-    const auto buffer_result = ValidateOutputBuffer(*frame, pFrameBufferInOut);
++    const auto layout = GetVideoTextureLayout(frame->width, frame->height);
++    const auto buffer_result = ValidateOutputBuffer(*frame, pFrameBufferInOut, layout.SizeBytes());
+     if (buffer_result != ORBIS_OK) {
+         av_frame_free(&frame);
+@@ -199,9 +199,10 @@
+     }
+ 
+-    CopyNV12Data((u8*)pFrameBufferInOut.pFrameBuffer, pFrameBufferInOut.frameBufferSize, *frame);
++    CopyNV12Data((u8*)pFrameBufferInOut.pFrameBuffer, pFrameBufferInOut.frameBufferSize, *frame,
++                 layout);
+ 
+     const auto width = Common::AlignUp<u32>(frame->width, 16);
+-    const auto pitch = Common::AlignUp<u32>(frame->width, 64);
+-    const auto height = Common::AlignUp<u32>(frame->height, 16);
++    const auto pitch = layout.luma_pitch;
++    const auto height = layout.height;
+ 
+     pPictureInfoOut.isValid = true;

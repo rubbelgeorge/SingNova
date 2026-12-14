@@ -1,0 +1,106 @@
+diff --git a/src/core/libraries/videodec/videodec.cpp b/src/core/libraries/videodec/videodec.cpp
+--- a/src/core/libraries/videodec/videodec.cpp
++++ b/src/core/libraries/videodec/videodec.cpp
+@@ -1,4 +1,7 @@
+ // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
++
++#include <algorithm>
++#include <cstdlib>
+ 
+ #include "common/alignment.h"
+@@ -80,5 +83,5 @@
+     SingStarHost::CadenceProbe::NoteKeyed("VideodecDecode",
+                                           pCtrlIn ? reinterpret_cast<u64>(pCtrlIn->handle) : 0);
+-    if (!pCtrlIn || !pInputDataIn || !pPictureInfoOut) {
++    if (!pCtrlIn || !pInputDataIn || !pFrameBufferInOut || !pPictureInfoOut) {
+         LOG_ERROR(Lib_Videodec, "Invalid arguments");
+         return ORBIS_VIDEODEC_ERROR_ARGUMENT_POINTER;
+@@ -156,4 +159,9 @@
+     ComputeWorstCaseDimensions(*pCfgInfoIn, width, height);
+ 
++    const bool test_4k_buffer = std::getenv("SINGSTAR_TEST_4K_VIDEO_BUFFER") != nullptr;
++    if (test_4k_buffer) {
++        width = std::max(width, 3840);
++        height = std::max(height, 2160);
++    }
+     const u64 frame_size = ComputeFrameSizeBytes(width, height);
+     const s32 dpb_count = ComputeDpbCount(*pCfgInfoIn);
+@@ -186,4 +194,10 @@
+     pRsrcInfoOut->maxFrameBufferSize = max_frame_buffer;
+     pRsrcInfoOut->frameBufferAlignment = 0x100;
++
++    LOG_INFO(Lib_Videodec,
++             "Resource query: requested={}x{} level={} dpb={}, sized for {}x{}; "
++             "frame buffer={} bytes, CPU/GPU memory={} bytes, 4K test={}",
++             pCfgInfoIn->maxFrameWidth, pCfgInfoIn->maxFrameHeight, pCfgInfoIn->maxLevel,
++             dpb_count, width, height, max_frame_buffer, cpu_gpu_size, test_4k_buffer);
+ 
+     return ORBIS_OK;
+diff --git a/src/core/libraries/videodec/videodec_impl.cpp b/src/core/libraries/videodec/videodec_impl.cpp
+--- a/src/core/libraries/videodec/videodec_impl.cpp
++++ b/src/core/libraries/videodec/videodec_impl.cpp
+@@ -34,4 +34,25 @@
+ }
+ 
++s32 VdecDecoder::ValidateOutputBuffer(const AVFrame& frame,
++                                      const OrbisVideodecFrameBuffer& buffer) {
++    const u64 pitch = Common::AlignUp<u32>(frame.width, 64);
++    const u64 height = Common::AlignUp<u32>(frame.height, 16);
++    const u64 required = pitch * height * 3 / 2;
++    if (!mLoggedOutputBuffer) {
++        LOG_INFO(Lib_Videodec, "Decoded {}x{}: frame buffer={} bytes, required={} bytes",
++                 frame.width, frame.height, buffer.frameBufferSize, required);
++        mLoggedOutputBuffer = true;
++    }
++    if (!buffer.pFrameBuffer) {
++        return ORBIS_VIDEODEC_ERROR_FRAME_BUFFER_POINTER;
++    }
++    if (buffer.frameBufferSize < required) {
++        LOG_ERROR(Lib_Videodec, "Frame buffer too small for {}x{}: {} bytes, need {} bytes",
++                  frame.width, frame.height, buffer.frameBufferSize, required);
++        return ORBIS_VIDEODEC_ERROR_FRAME_BUFFER_SIZE;
++    }
++    return ORBIS_OK;
++}
++
+ s32 VdecDecoder::Decode(const OrbisVideodecInputData& pInputDataIn,
+                         OrbisVideodecFrameBuffer& pFrameBufferInOut,
+@@ -87,4 +108,11 @@
+         av_frame_free(&frame);
+         return ORBIS_VIDEODEC_ERROR_API_FAIL;
++    }
++
++    const auto buffer_result = ValidateOutputBuffer(*frame, pFrameBufferInOut);
++    if (buffer_result != ORBIS_OK) {
++        av_packet_free(&packet);
++        av_frame_free(&frame);
++        return buffer_result;
+     }
+ 
+@@ -158,4 +186,10 @@
+     }
+ 
++    const auto buffer_result = ValidateOutputBuffer(*frame, pFrameBufferInOut);
++    if (buffer_result != ORBIS_OK) {
++        av_frame_free(&frame);
++        return buffer_result;
++    }
++
+     if (frame->format != AV_PIX_FMT_NV12) {
+         AVFrame* nv12_frame = ConvertNV12Frame(*frame);
+diff --git a/src/core/libraries/videodec/videodec_impl.h b/src/core/libraries/videodec/videodec_impl.h
+--- a/src/core/libraries/videodec/videodec_impl.h
++++ b/src/core/libraries/videodec/videodec_impl.h
+@@ -29,4 +29,5 @@
+ 
+ private:
++    s32 ValidateOutputBuffer(const AVFrame& frame, const OrbisVideodecFrameBuffer& buffer);
+     AVFrame* ConvertNV12Frame(AVFrame& frame);
+ 
+@@ -34,4 +35,5 @@
+     AVCodecContext* mCodecContext = nullptr;
+     SwsContext* mSwsContext = nullptr;
++    bool mLoggedOutputBuffer = false;
+ };
+ 

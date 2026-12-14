@@ -1,0 +1,166 @@
+diff --git a/src/core/libraries/audio/audioout.cpp b/src/core/libraries/audio/audioout.cpp
+index 92fcdbf5..baa22538 100644
+--- a/src/core/libraries/audio/audioout.cpp
++++ b/src/core/libraries/audio/audioout.cpp
+@@ -168,10 +168,36 @@ static void AudioOutputThread(std::shared_ptr<PortOut> port, const std::stop_tok
+         Common::SetCurrentThreadName(thread_name.c_str());
+     }
+ 
+-    Common::AccurateTimer timer(
+-        std::chrono::nanoseconds(1000000000ULL * port->buffer_frames / port->sample_rate));
++    const auto period =
++        std::chrono::nanoseconds(1000000000ULL * port->buffer_frames / port->sample_rate);
++    Common::AccurateTimer timer(period);
+ 
+-    while (true) {
++    // SingStar port: a backend that blocks on the device itself is fed as soon as the game hands
++    // over data, so a late buffer is made up instead of shortening the device queue for good.
++    bool self_paced = false;
++    {
++        std::unique_lock lock{port->mutex};
++        self_paced = port->impl && port->impl->PacesItself();
++    }
++    while (self_paced) {
++        {
++            std::unique_lock lock{port->mutex};
++            port->output_cv.wait_for(lock, period, [&] {
++                return port->output_ready || !port->impl || stop.stop_requested();
++            });
++            if (!port->impl || stop.stop_requested()) {
++                break;
++            }
++            if (port->output_ready) {
++                port->impl->Output(port->output_buffer);
++                port->output_ready = false;
++                port->last_output_time = Kernel::sceKernelGetProcessTime();
++            }
++        }
++        port->output_cv.notify_all();
++    }
++
++    while (!self_paced) {
+         timer.Start();
+ 
+         {
+@@ -585,6 +611,7 @@ s32 PS4_SYSV_ABI sceAudioOutOutput(s32 handle, void* ptr) {
+             samples_sent = port->buffer_frames * port->format_info.num_channels;
+         }
+     }
++    port->output_cv.notify_all(); // wake a self-paced output thread right away
+ 
+     return samples_sent;
+ }
+@@ -688,6 +715,7 @@ s32 PS4_SYSV_ABI sceAudioOutOutputs(OrbisAudioOutOutputParam* param, u32 num) {
+         if (param[i].ptr != nullptr) {
+             std::memcpy(ports[i]->output_buffer, param[i].ptr, ports[i]->BufferSize());
+             ports[i]->output_ready = true;
++            ports[i]->output_cv.notify_all(); // wake a self-paced output thread
+         }
+     }
+ 
+diff --git a/src/core/libraries/audio/audioout_backend.h b/src/core/libraries/audio/audioout_backend.h
+index e71abfef..533f563f 100644
+--- a/src/core/libraries/audio/audioout_backend.h
++++ b/src/core/libraries/audio/audioout_backend.h
+@@ -16,6 +16,12 @@ public:
+     virtual void Output(void* ptr) = 0;
+ 
+     virtual void SetVolume(const std::array<int, 8>& ch_volumes) = 0;
++
++    /// True when Output() itself blocks until the device has room for the next buffer, so the
++    /// output thread must not add wall-clock pacing on top (SingStar port: device-clock pacing).
++    virtual bool PacesItself() const {
++        return false;
++    }
+ };
+ 
+ class AudioOutBackend {
+diff --git a/src/core/libraries/audio/sdl_audio_out.cpp b/src/core/libraries/audio/sdl_audio_out.cpp
+index c9a34c80..2ee7b1b0 100644
+--- a/src/core/libraries/audio/sdl_audio_out.cpp
++++ b/src/core/libraries/audio/sdl_audio_out.cpp
+@@ -13,6 +13,7 @@
+ #include "core/emulator_settings.h"
+ #include "core/libraries/audio/audioout.h"
+ #include "core/libraries/audio/audioout_backend.h"
++#include "common/thread.h"
+ #include "core/libraries/kernel/threads.h"
+ 
+ // SIMD support detection
+@@ -84,17 +85,20 @@ public:
+         UpdateVolumeIfChanged();
+         const u64 current_time = Kernel::sceKernelGetProcessTime();
+         convert(ptr, internal_buffer, buffer_frames, nullptr);
+-        HandleTiming(current_time);
+-
+-        if ((output_count++ & 0xF) == 0) { // Check every 16 outputs
+-            ManageAudioQueue();
+-        }
+ 
+         if (!SDL_PutAudioStreamData(stream, internal_buffer, internal_buffer_size)) [[unlikely]] {
+             LOG_ERROR(Lib_AudioOut, "Failed to output to SDL audio stream: {}", SDL_GetError());
+         }
+ 
+         last_output_time.store(current_time, std::memory_order_release);
++
++        // SingStar port: pace by the device clock. Wall-clock pacing drifts against the sound
++        // card and can never make up a late buffer, so the queue ran dry now and then (crackle).
++        WaitForRoom();
++    }
++
++    bool PacesItself() const override {
++        return stream != nullptr;
+     }
+ 
+     void SetVolume(const std::array<int, 8>& ch_volumes) override {
+@@ -244,6 +248,31 @@ private:
+         }
+     }
+ 
++    /// Blocks while more than target_queue bytes wait in the SDL stream. Keeps a cushion of a few
++    /// buffers ahead of the device, so short stalls of the game no longer cause underruns.
++    void WaitForRoom() {
++        constexpr auto STUCK_TIMEOUT = std::chrono::milliseconds(250);
++        const auto deadline = std::chrono::steady_clock::now() + STUCK_TIMEOUT;
++        const u32 frame_bytes = internal_buffer_size / buffer_frames;
++        while (true) {
++            const int queued = SDL_GetAudioStreamQueued(stream);
++            if (queued < 0 || static_cast<u32>(queued) <= target_queue) {
++                return;
++            }
++            if (std::chrono::steady_clock::now() >= deadline) [[unlikely]] {
++                // The device stopped pulling data (unplugged, suspended): drop instead of hanging.
++                LOG_WARNING(Lib_AudioOut, "Audio device not consuming, dropping {} queued bytes",
++                            queued);
++                SDL_ClearAudioStream(stream);
++                return;
++            }
++            const u64 excess_frames = (static_cast<u32>(queued) - target_queue) / frame_bytes + 1;
++            const auto wait = std::chrono::nanoseconds(excess_frames * 1000000000ULL / sample_rate);
++            Common::AccurateSleep(std::max<std::chrono::nanoseconds>(wait, std::chrono::microseconds(250)),
++                                  nullptr, false);
++        }
++    }
++
+     void ManageAudioQueue() {
+         const auto queued = SDL_GetAudioStreamQueued(stream);
+ 
+@@ -496,6 +525,10 @@ private:
+         const u32 sdl_buffer_size = sdl_buffer_frames * sizeof(float) * num_channels;
+         queue_threshold = std::max(guest_buffer_size, sdl_buffer_size) * QUEUE_MULTIPLIER;
+ 
++        // Cushion: one device period plus three guest buffers (about 25 ms at 48 kHz / 256).
++        const u32 device_frames = sdl_buffer_frames > 0 ? static_cast<u32>(sdl_buffer_frames) : 480u;
++        target_queue = (device_frames + 3 * buffer_frames) * (internal_buffer_size / buffer_frames);
++
+         LOG_DEBUG(Lib_AudioOut, "Audio queue threshold: {} bytes (SDL buffer: {} frames)",
+                   queue_threshold, sdl_buffer_frames);
+     }
+@@ -654,6 +687,7 @@ private:
+     // SDL audio stream
+     SDL_AudioStream* stream{nullptr};
+     u32 queue_threshold{0};
++    u32 target_queue{0};
+ };
+ 
+ std::unique_ptr<PortBackend> SDLAudioOut::Open(PortOut& port) {

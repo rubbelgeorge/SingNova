@@ -1,0 +1,148 @@
+diff --git a/src/core/libraries/kernel/equeue.cpp b/src/core/libraries/kernel/equeue.cpp
+index 1fc7a54f..2973ee2f 100644
+--- a/src/core/libraries/kernel/equeue.cpp
++++ b/src/core/libraries/kernel/equeue.cpp
+@@ -17,6 +17,7 @@
+ #include "core/libraries/kernel/time.h"
+ #include "core/libraries/libs.h"
+ #include "core/net/guest_net.h"
++#include "hang_probe.h"
+ 
+ namespace Libraries::Kernel {
+ 
+@@ -205,6 +206,7 @@ int EqueueInternal::WaitForEvents(OrbisKernelEvent* ev, int num, const OrbisKern
+ 
+     int count = 0;
+ 
++    SingStarHost::HangProbe::WaitScope probe{"equeue", this, m_name};
+     std::unique_lock lock{m_mutex};
+     if (micros == 0) {
+         // Wait indefinitely for events
+diff --git a/src/core/libraries/kernel/threads/condvar.cpp b/src/core/libraries/kernel/threads/condvar.cpp
+index ec838ca1..2fa68946 100644
+--- a/src/core/libraries/kernel/threads/condvar.cpp
++++ b/src/core/libraries/kernel/threads/condvar.cpp
+@@ -13,6 +13,7 @@
+ #include "core/libraries/kernel/threads/sleepq.h"
+ #include "core/libraries/kernel/threads/thread_state.h"
+ #include "core/libraries/libs.h"
++#include "hang_probe.h"
+ 
+ namespace Libraries::Kernel {
+ 
+@@ -114,6 +115,7 @@ int PthreadCond::Wait(PthreadMutexT* mutex, const OrbisKernelTimespec* abstime,
+     }
+ 
+     Pthread* curthread = g_curthread;
++    SingStarHost::HangProbe::WaitScope probe{"pthread_cond", this, name};
+     ASSERT_MSG(curthread->wchan == nullptr, "Thread was already on queue.");
+     PthreadTestCancel();
+     SleepqLock(this);
+diff --git a/src/core/libraries/kernel/threads/event_flag.cpp b/src/core/libraries/kernel/threads/event_flag.cpp
+index 2ac4b201..6f2c0a57 100644
+--- a/src/core/libraries/kernel/threads/event_flag.cpp
++++ b/src/core/libraries/kernel/threads/event_flag.cpp
+@@ -10,6 +10,7 @@
+ #include "common/logging/log.h"
+ #include "core/libraries/kernel/orbis_error.h"
+ #include "core/libraries/libs.h"
++#include "hang_probe.h"
+ #include "pthread.h"
+ 
+ namespace Libraries::Kernel {
+@@ -131,6 +132,7 @@ public:
+         }
+ 
+         AddWaiter(waiter);
++        SingStarHost::HangProbe::WaitScope probe{"event_flag", this, m_name};
+ 
+         u32 timeout = 0;
+         bool infinite = ptr_micros == nullptr;
+diff --git a/src/core/libraries/kernel/threads/mutex.cpp b/src/core/libraries/kernel/threads/mutex.cpp
+index 55eff129..6eab1569 100644
+--- a/src/core/libraries/kernel/threads/mutex.cpp
++++ b/src/core/libraries/kernel/threads/mutex.cpp
+@@ -11,6 +11,7 @@
+ #include "core/libraries/kernel/posix_error.h"
+ #include "core/libraries/kernel/threads/pthread.h"
+ #include "core/libraries/libs.h"
++#include "hang_probe.h"
+ 
+ namespace Libraries::Kernel {
+ 
+@@ -235,6 +236,7 @@ s32 PthreadMutex::Lock(const OrbisKernelTimespec* abstime, u64 usec) {
+     }
+ 
+     s32 ret = 0;
++    SingStarHost::HangProbe::WaitScope probe{"pthread_mutex", this, name};
+     if (abstime == nullptr) {
+         m_lock.lock();
+     } else if (abstime != THR_RELTIME && (abstime->tv_nsec < 0 || abstime->tv_nsec >= 1000000000))
+diff --git a/src/core/libraries/kernel/threads/pthread.cpp b/src/core/libraries/kernel/threads/pthread.cpp
+index 8ed90d25..b09d5bb5 100644
+--- a/src/core/libraries/kernel/threads/pthread.cpp
++++ b/src/core/libraries/kernel/threads/pthread.cpp
+@@ -21,6 +21,7 @@
+ #include "core/libraries/kernel/threads/pthread.h"
+ #include "core/libraries/kernel/threads/thread_state.h"
+ #include "core/libraries/libs.h"
++#include "hang_probe.h"
+ #include "core/memory.h"
+ #include "core/signals.h"
+ 
+@@ -167,6 +168,7 @@ static int JoinThread(PthreadT pthread, void** thread_return, const OrbisKernelT
+     curthread->cancel_point = true;
+     PthreadTestCancel();
+ 
++    SingStarHost::HangProbe::WaitScope probe{"pthread_join", pthread, pthread->name};
+     std::unique_lock wait_lock{pthread->join_wait_mutex};
+     const auto finished_or_cancelled = [&] {
+         return pthread->tid.load(std::memory_order_acquire) == TidTerminated ||
+diff --git a/src/core/libraries/kernel/threads/semaphore.cpp b/src/core/libraries/kernel/threads/semaphore.cpp
+index d5d18b82..b8d42556 100644
+--- a/src/core/libraries/kernel/threads/semaphore.cpp
++++ b/src/core/libraries/kernel/threads/semaphore.cpp
+@@ -17,6 +17,7 @@
+ #include "core/libraries/kernel/threads/pthread.h"
+ #include "core/libraries/kernel/time.h"
+ #include "core/libraries/libs.h"
++#include "hang_probe.h"
+ 
+ namespace Libraries::Kernel {
+ 
+@@ -65,6 +66,7 @@ static bool PthreadSemTryAcquire(PthreadSem* sem) {
+ }
+ 
+ static s32 PthreadSemWait(PthreadSem* sem, const OrbisKernelTimespec* abstime, u64 usec = 0) {
++    SingStarHost::HangProbe::WaitScope probe{"posix_sem", sem};
+     const bool is_reltime = abstime == THR_RELTIME;
+     auto reltime_deadline = std::chrono::steady_clock::time_point{};
+     bool first_sleep = true;
+@@ -173,6 +175,7 @@ public:
+         // Create waiting thread object and add it into the list of waiters.
+         WaitingThread waiter{need_count, is_fifo};
+         const auto it = AddWaiter(&waiter);
++        SingStarHost::HangProbe::WaitScope probe{"sce_sema", this, name};
+ 
+         // Perform the wait.
+         const s32 result = waiter.Wait(lk, timeout);
+diff --git a/src/core/libraries/kernel/time.cpp b/src/core/libraries/kernel/time.cpp
+index 07616e60..f0ba4683 100644
+--- a/src/core/libraries/kernel/time.cpp
++++ b/src/core/libraries/kernel/time.cpp
+@@ -12,6 +12,7 @@
+ #include "core/libraries/kernel/posix_error.h"
+ #include "core/libraries/kernel/time.h"
+ #include "core/libraries/libs.h"
++#include "hang_probe.h"
+ 
+ #ifdef _WIN64
+ #include <windows.h>
+@@ -62,6 +63,7 @@ static s32 posix_nanosleep_impl(const OrbisKernelTimespec* rqtp, OrbisKernelTime
+     }
+     const auto duration = std::chrono::nanoseconds(rqtp->tv_sec * 1'000'000'000 + rqtp->tv_nsec);
+     std::chrono::nanoseconds remain;
++    SingStarHost::HangProbe::WaitScope probe{"nanosleep", nullptr};
+     const auto uninterrupted = Common::AccurateSleep(duration, &remain, interruptible);
+     if (rmtp) {
+         rmtp->tv_sec = remain.count() / 1'000'000'000;

@@ -1,0 +1,57 @@
+diff --git a/src/core/libraries/audio/audioin.cpp b/src/core/libraries/audio/audioin.cpp
+index 79bbcf42..f49b9533 100644
+--- a/src/core/libraries/audio/audioin.cpp
++++ b/src/core/libraries/audio/audioin.cpp
+@@ -268,9 +268,16 @@ int PS4_SYSV_ABI sceAudioInCountPorts() {
+     return ORBIS_OK;
+ }
+ 
+-int PS4_SYSV_ABI sceAudioInDeviceHqOpen() {
+-    LOG_ERROR(Lib_AudioIn, "(STUBBED) called");
+-    return ORBIS_OK;
++int PS4_SYSV_ABI sceAudioInDeviceHqOpen(u64 device_id, u32 index, u32 len, u32 freq, u32 param) {
++    LOG_INFO(Lib_AudioIn, "called, device_id={:#x}, index={}, len={}, freq={}, param={}", device_id,
++             index, len, freq, param);
++    const int result = sceAudioInOpen(Libraries::UserService::ORBIS_USER_SERVICE_USER_ID_SYSTEM,
++                                      static_cast<u32>(OrbisAudioInType::General), index, len,
++                                      freq, param);
++    if (result < 0) {
++        LOG_ERROR(Lib_AudioIn, "Error returned {:#x}", result);
++    }
++    return result;
+ }
+ 
+ int PS4_SYSV_ABI sceAudioInDeviceIdHqOpen() {
+diff --git a/src/core/libraries/audio/audioin.h b/src/core/libraries/audio/audioin.h
+index be43315e..759af755 100644
+--- a/src/core/libraries/audio/audioin.h
++++ b/src/core/libraries/audio/audioin.h
+@@ -42,7 +42,7 @@ struct PortIn {
+ int PS4_SYSV_ABI sceAudioInChangeAppModuleState();
+ int PS4_SYSV_ABI sceAudioInClose(s32 handle);
+ int PS4_SYSV_ABI sceAudioInCountPorts();
+-int PS4_SYSV_ABI sceAudioInDeviceHqOpen();
++int PS4_SYSV_ABI sceAudioInDeviceHqOpen(u64 device_id, u32 index, u32 len, u32 freq, u32 param);
+ int PS4_SYSV_ABI sceAudioInDeviceIdHqOpen();
+ int PS4_SYSV_ABI sceAudioInDeviceIdOpen();
+ int PS4_SYSV_ABI sceAudioInDeviceOpen();
+diff --git a/src/core/libraries/libs.cpp b/src/core/libraries/libs.cpp
+index f57173d6..3711cfe0 100644
+--- a/src/core/libraries/libs.cpp
++++ b/src/core/libraries/libs.cpp
+@@ -85,6 +85,7 @@
+ #include "core/libraries/vr_tracker/vr_tracker.h"
+ #include "core/libraries/web_browser_dialog/webbrowserdialog.h"
+ #include "core/libraries/zlib/zlib_sce.h"
++#include "device_service.h"
+ #include "emulator.h"
+ 
+ #include <array>
+@@ -131,6 +132,7 @@ void InitHLELibs(Core::Loader::SymbolsResolver* sym) {
+             {"libSceMsgDialog.sprx", Libraries::MsgDialog::RegisterLib},
+             {"libSceAudioOut.sprx", Libraries::AudioOut::RegisterLib},
+             {"libSceAudioIn.sprx", Libraries::AudioIn::RegisterLib},
++            {"libSceMbus.sprx", SingStarHost::DeviceService::RegisterLib},
+             {"libSceAudio3d.sprx", RegisterAudio3d},
+             {"libSceHttp.sprx", Libraries::Http::RegisterLib},
+             {"libSceHttp2.sprx", Libraries::Http2::RegisterLib},

@@ -1,0 +1,3 @@
+# Runtime patches are applied byte for byte with git apply; keep their line endings untouched.
+*.patch -text
+*.sh text eol=lf
